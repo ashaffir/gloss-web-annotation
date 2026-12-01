@@ -1,0 +1,65 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <link rel="stylesheet" href="theme.css">
+  <style>
+    body { width: 340px; }
+    header { padding: 18px 18px 14px; display: flex; align-items: center; justify-content: space-between; }
+    section { padding: 14px 18px; border-top: 1px solid var(--line); }
+    h2 { font: 600 12px/1 var(--sans); color: var(--graphite); margin: 0 0 10px; }
+    .account { display: flex; align-items: center; gap: 10px; }
+    .account .who { flex: 1; min-width: 0; }
+    .account .name { font-weight: 600; }
+    .account .email { font-size: 12px; color: var(--graphite); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .folder-row { display: flex; gap: 8px; }
+    .folder-row input { flex: 1; }
+    #folder-status { font-size: 12px; margin-top: 8px; min-height: 1em; }
+    #page { font-size: 15px; }
+    #page strong { font-weight: 600; }
+    #orphans { margin: 10px 0 0; padding: 0; list-style: none; display: grid; gap: 6px; }
+    #orphans li { font: italic 13px/1.45 var(--serif); color: var(--graphite); padding-left: 10px; border-left: 2px solid var(--line); }
+    .actions { display: flex; gap: 8px; padding: 14px 18px 18px; border-top: 1px solid var(--line); }
+    .actions .primary { flex: 1; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1 class="wordmark">Gloss</h1>
+    <button id="signout" class="quiet" hidden>Sign out</button>
+  </header>
+
+  <section>
+    <div class="account">
+      <div id="avatar" class="avatar" hidden></div>
+      <div class="who">
+        <div id="account-name" class="name">Checking your account…</div>
+        <div id="account-email" class="email"></div>
+      </div>
+      <button id="signin" class="primary" hidden>Sign in with Google</button>
+    </div>
+  </section>
+
+  <section>
+    <h2><label for="folder">Workspace folder</label></h2>
+    <div class="folder-row">
+      <input id="folder" placeholder="Paste a Google Drive folder link">
+      <button id="save-folder">Connect</button>
+    </div>
+    <div id="folder-status" class="muted"></div>
+  </section>
+
+  <section>
+    <h2>This page</h2>
+    <div id="page" class="muted">Looking for annotations…</div>
+    <ul id="orphans"></ul>
+  </section>
+
+  <div class="actions">
+    <button id="dashboard" class="primary">Open my annotations</button>
+    <button id="refresh">Refresh</button>
+  </div>
+
+  <script src="popup.js" type="module"></script>
+</body>
+</html>
