@@ -14,7 +14,34 @@
     .account .email { font-size: 12px; color: var(--graphite); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .folder-row { display: flex; gap: 8px; }
     .folder-row input { flex: 1; }
-    #folder-status { font-size: 12px; margin-top: 8px; min-height: 1em; }
+    #folder-status { font-size: 12px; margin-top: 8px; }
+    #folder-status:empty { display: none; }
+    .ws-current { display: flex; align-items: center; gap: 10px; }
+    .ws-icon { flex: none; width: 30px; height: 30px; border-radius: 8px; background: var(--mist); display: grid; place-items: center; color: var(--graphite); }
+    .ws-icon svg { width: 16px; height: 16px; }
+    .ws-name { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .ws-actions { display: flex; gap: 8px; margin-top: 12px; }
+    .ws-actions .primary { flex: 1; }
+    .sub { font: 600 12px/1 var(--sans); color: var(--graphite); margin: 14px 0 8px; }
+    .sub:first-child { margin-top: 0; }
+    #ws-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+    #ws-list li { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; }
+    #ws-list .ws-text { flex: 1; min-width: 0; }
+    #ws-list .ws-text div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #ws-list .ws-by { font-size: 12px; color: var(--graphite); }
+    #ws-list button { padding: 6px 12px; }
+    .ws-empty { font-size: 13px; color: var(--graphite); }
+    textarea { width: 100%; min-height: 64px; resize: vertical; font: 14px/1.4 var(--sans); color: var(--ink);
+               padding: 9px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--paper); }
+    textarea::placeholder { color: var(--graphite); }
+    #invite-link { margin-top: 8px; }
+    .form-actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 10px; }
+    #invite-results { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 4px; font-size: 12px; }
+    #invite-results li { display: flex; gap: 6px; }
+    #invite-results .ok { color: var(--ink); }
+    #invite-results .fail { color: var(--danger); }
+    .note-small { font-size: 12px; color: var(--graphite); margin: 10px 0 0; }
+    .note-small a { color: var(--quill); }
     #page { font-size: 15px; }
     #page strong { font-weight: 600; }
     #orphans { margin: 10px 0 0; padding: 0; list-style: none; display: grid; gap: 6px; }
@@ -60,12 +87,47 @@
     <input id="show-highlights" class="switch" type="checkbox" role="switch">
   </section>
 
-  <section>
-    <h2><label for="folder">Workspace folder</label></h2>
-    <div class="folder-row">
-      <input id="folder" placeholder="Paste a Google Drive folder link">
-      <button id="save-folder">Connect</button>
+  <section id="workspace">
+    <h2>Workspace</h2>
+
+    <div id="ws-signed-out" class="ws-empty" hidden>Sign in to see your workspaces.</div>
+
+    <div id="ws-current" hidden>
+      <div class="ws-current">
+        <div class="ws-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2.5h8.5A1.5 1.5 0 0 1 21 9v9.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z"/></svg></div>
+        <div id="ws-name" class="ws-name"></div>
+      </div>
+      <div class="ws-actions">
+        <button id="invite-open" class="primary">Invite people</button>
+        <button id="ws-switch">Switch</button>
+      </div>
     </div>
+
+    <div id="ws-invite" hidden>
+      <div class="sub"><label for="invite-emails">Invite people to <span id="invite-ws-name"></span></label></div>
+      <textarea id="invite-emails" placeholder="Email addresses, separated by commas"></textarea>
+      <input id="invite-link" placeholder="Link where they can get Gloss (optional)" aria-label="Link where they can get Gloss">
+      <div class="form-actions">
+        <button id="invite-cancel" class="quiet">Close</button>
+        <button id="invite-send" class="primary">Send invites</button>
+      </div>
+      <div id="invite-status" class="muted note-small" hidden></div>
+      <ul id="invite-results"></ul>
+      <p class="note-small">Google emails them a sharing notice with setup steps. If the Gloss Google Cloud app is in Testing mode, the admin must also add them as <a href="https://console.cloud.google.com/auth/audience" target="_blank" rel="noopener noreferrer">test users</a>.</p>
+    </div>
+
+    <div id="ws-choose" hidden>
+      <div class="sub">Workspaces shared with you</div>
+      <ul id="ws-list"></ul>
+      <div id="ws-list-empty" class="ws-empty" hidden>None yet. Ask a teammate to invite you, or paste a folder link below.</div>
+      <div class="sub"><label for="folder">Or connect a Drive folder</label></div>
+      <div class="folder-row">
+        <input id="folder" placeholder="Paste a folder link">
+        <button id="save-folder">Connect</button>
+      </div>
+      <div class="form-actions"><button id="ws-cancel" class="quiet" hidden>Cancel</button></div>
+    </div>
+
     <div id="folder-status" class="muted"></div>
   </section>
 

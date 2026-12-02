@@ -25,7 +25,7 @@ function plural(n, word) {
 
 async function renderAccount() {
   const res = await send({ type: 'whoami' });
-  const signedIn = !res?.error;
+  signedIn = !res?.error;
   $('avatar').hidden = !signedIn;
   $('signin').hidden = signedIn;
   $('signout').hidden = !signedIn;
@@ -39,12 +39,76 @@ async function renderAccount() {
   }
 }
 
-async function renderFolder() {
+let signedIn = false;
+let choosing = false;
+
+function setFolderStatus(text, isError = false) {
+  $('folder-status').className = isError ? 'error' : 'muted';
+  $('folder-status').textContent = text;
+}
+
+function showWorkspacePanel(panel) {
+  for (const id of ['ws-signed-out', 'ws-current', 'ws-invite', 'ws-choose']) $(id).hidden = id !== panel;
+}
+
+async function renderWorkspaceList(currentId) {
+  const res = await send({ type: 'workspaces' });
+  const list = $('ws-list');
+  if (res?.error) {
+    list.replaceChildren();
+    $('ws-list-empty').hidden = true;
+    return setFolderStatus('Couldn’t load workspaces. Paste a folder link instead.', true);
+  }
+  const others = res.workspaces.filter((w) => w.id !== currentId);
+  list.replaceChildren(
+    ...others.map((w) => {
+      const join = document.createElement('button');
+      join.textContent = 'Join';
+      join.addEventListener('click', () => connect(w.id));
+      const name = document.createElement('div');
+      name.textContent = w.name;
+      const by = document.createElement('div');
+      by.className = 'ws-by';
+      by.textContent = w.sharedBy;
+      const text = document.createElement('div');
+      text.className = 'ws-text';
+      text.append(name, by);
+      const li = document.createElement('li');
+      li.append(text, join);
+      return li;
+    }),
+  );
+  $('ws-list-empty').hidden = others.length > 0;
+}
+
+async function renderWorkspace() {
+  setFolderStatus('');
+  if (!signedIn) return showWorkspacePanel('ws-signed-out');
   const { folderId, folderName } = await send({ type: 'get-folder' });
-  if (!folderId) return;
-  $('folder').value = folderId;
-  $('folder-status').className = 'muted';
-  $('folder-status').textContent = `Connected to “${folderName || folderId}”`;
+  if (folderId && !choosing) {
+    $('ws-name').textContent = folderName || folderId;
+    return showWorkspacePanel('ws-current');
+  }
+  showWorkspacePanel('ws-choose');
+  $('ws-cancel').hidden = !folderId;
+  $('folder').value = '';
+  await renderWorkspaceList(folderId);
+}
+
+async function connect(folder) {
+  setFolderStatus('Connecting…');
+  const res = await send({ type: 'set-folder', folder });
+  if (res?.error) {
+    return setFolderStatus(
+      res.code === 'not-folder' ? 'That link isn’t a folder.' : res.code === 'not-found' ? 'Folder not found, or it isn’t shared with you.' : 'Couldn’t connect. Try again.',
+      true,
+    );
+  }
+  choosing = false;
+  await renderWorkspace();
+  setFolderStatus(`Connected to “${res.folderName}”`);
+  await sendToTab({ type: 'refresh' });
+  await renderPage();
 }
 
 async function renderPage() {
@@ -94,6 +158,7 @@ $('signin').addEventListener('click', async () => {
   const res = await send({ type: 'signin' });
   if (res?.error) $('account-name').textContent = 'Sign-in didn’t complete. Try again.';
   else await renderAccount();
+  await renderWorkspace();
   await sendToTab({ type: 'refresh' });
   await renderPage();
 });
@@ -101,21 +166,61 @@ $('signin').addEventListener('click', async () => {
 $('signout').addEventListener('click', async () => {
   await send({ type: 'signout' });
   await renderAccount();
+  await renderWorkspace();
 });
 
-$('save-folder').addEventListener('click', async () => {
-  $('folder-status').className = 'muted';
-  $('folder-status').textContent = 'Connecting…';
-  const res = await send({ type: 'set-folder', folder: $('folder').value });
+$('save-folder').addEventListener('click', () => connect($('folder').value));
+
+$('ws-switch').addEventListener('click', async () => {
+  choosing = true;
+  await renderWorkspace();
+});
+
+$('ws-cancel').addEventListener('click', async () => {
+  choosing = false;
+  await renderWorkspace();
+});
+
+$('invite-open').addEventListener('click', async () => {
+  const { installUrl, folderName } = await chrome.storage.sync.get(['installUrl', 'folderName']);
+  $('invite-ws-name').textContent = folderName || 'this workspace';
+  $('invite-link').value = installUrl || '';
+  $('invite-results').replaceChildren();
+  $('invite-status').hidden = true;
+  showWorkspacePanel('ws-invite');
+  $('invite-emails').focus();
+});
+
+$('invite-cancel').addEventListener('click', () => {
+  $('invite-emails').value = '';
+  renderWorkspace();
+});
+
+$('invite-send').addEventListener('click', async () => {
+  const button = $('invite-send');
+  button.disabled = true;
+  $('invite-status').hidden = false;
+  $('invite-status').className = 'muted note-small';
+  $('invite-status').textContent = 'Sending invites…';
+  $('invite-results').replaceChildren();
+  const res = await send({ type: 'invite', emails: $('invite-emails').value, installUrl: $('invite-link').value });
+  button.disabled = false;
   if (res?.error) {
-    $('folder-status').className = 'error';
-    $('folder-status').textContent =
-      res.code === 'not-folder' ? 'That link isn’t a folder.' : res.code === 'not-found' ? 'Folder not found, or it isn’t shared with you.' : res.error;
+    $('invite-status').className = 'error note-small';
+    $('invite-status').textContent = ['bad-link', 'no-emails', 'too-many'].includes(res.code) ? res.error : 'Couldn’t send invites. Try again.';
     return;
   }
-  $('folder-status').textContent = `Connected to “${res.folderName}”`;
-  await sendToTab({ type: 'refresh' });
-  await renderPage();
+  const sent = res.results.filter((r) => r.ok).length;
+  $('invite-status').textContent = sent ? `Invited ${sent === 1 ? '1 person' : `${sent} people`}.` : 'No invites were sent.';
+  $('invite-results').replaceChildren(
+    ...res.results.map((r) => {
+      const li = document.createElement('li');
+      li.className = r.ok ? 'ok' : 'fail';
+      li.textContent = r.ok ? `✓ ${r.email}` : `✕ ${r.email}: ${r.error}`;
+      return li;
+    }),
+  );
+  $('invite-emails').value = res.results.filter((r) => !r.ok).map((r) => r.email).join(', ');
 });
 
 $('dashboard').addEventListener('click', () => {
@@ -127,7 +232,6 @@ $('refresh').addEventListener('click', async () => {
   await renderPage();
 });
 
-renderAccount();
+renderAccount().then(renderWorkspace);
 renderToggle();
-renderFolder();
 renderPage();

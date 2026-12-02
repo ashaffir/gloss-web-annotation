@@ -7,6 +7,7 @@ import {
   imageBody,
   screenshotFileIds,
 } from './images.js';
+import { MAX_INVITES, inviteMessage, parseEmails, sharedByLabel, validateInstallUrl } from './workspace.js';
 
 const ANNOTATION_ID = /^urn:uuid:([0-9a-f-]{36})$/;
 const IMAGE_CACHE_LIMIT = 40;
@@ -62,6 +63,10 @@ async function handle(msg, sender) {
       return { user: await me() };
     case 'set-folder':
       return setFolder(msg.folder);
+    case 'workspaces':
+      return listWorkspaces();
+    case 'invite':
+      return invite(msg.emails, msg.installUrl);
     case 'get-folder':
       return chrome.storage.sync.get(['folderId', 'folderName']);
     case 'load':
@@ -97,7 +102,62 @@ async function setFolder(input) {
   await chrome.storage.sync.set({ folderId: folder.id, folderName: folder.name });
   fileCache.clear();
   console.log('🟢 [gloss] shared folder set:', folder.name);
+  await tagWorkspace(folder.id);
   return { folderId: folder.id, folderName: folder.name };
+}
+
+// Tagging lets teammates find the folder under "Workspaces shared with you"; it needs edit access, so failure is not fatal.
+async function tagWorkspace(id) {
+  try {
+    await drive.tagWorkspaceFolder(id);
+  } catch (err) {
+    console.warn('🟠 [gloss] workspace folder not tagged:', err.message);
+  }
+}
+
+async function listWorkspaces() {
+  const [folders, { folderId: current }] = await Promise.all([drive.listWorkspaceFolders(), chrome.storage.sync.get('folderId')]);
+  return {
+    current: current || null,
+    workspaces: folders.map((f) => ({ id: f.id, name: f.name, sharedBy: sharedByLabel(f) })),
+  };
+}
+
+function inviteError(err) {
+  if (err.status === 403) return 'You don’t have permission to share this folder.';
+  if (err.status === 400) return 'Google couldn’t share with this address.';
+  if (err.code === 'auth') return 'Sign in first.';
+  return 'Couldn’t send the invite. Try again.';
+}
+
+async function invite(emailsText, installUrlInput) {
+  const installUrl = validateInstallUrl(installUrlInput);
+  if (installUrl === null) throw codedError('The install link must be an https:// address.', 'bad-link');
+  const { valid, invalid } = parseEmails(emailsText);
+  if (!valid.length && !invalid.length) throw codedError('Enter at least one email address.', 'no-emails');
+  if (valid.length > MAX_INVITES) throw codedError(`Invite up to ${MAX_INVITES} people at a time.`, 'too-many');
+
+  const [folder, user, { folderName }] = await Promise.all([folderId(), me(), chrome.storage.sync.get('folderName')]);
+  await chrome.storage.sync.set({ installUrl });
+  await tagWorkspace(folder);
+  const message = inviteMessage(user, folderName || 'Gloss workspace', installUrl);
+
+  const results = invalid.map((email) => ({ email, ok: false, error: 'Not a valid email address.' }));
+  for (const email of valid) {
+    if (email === user.email.toLowerCase()) {
+      results.push({ email, ok: false, error: 'That’s you.' });
+      continue;
+    }
+    try {
+      await drive.shareFolder(folder, email, message);
+      results.push({ email, ok: true });
+      console.log('📨 [gloss] invited', email);
+    } catch (err) {
+      console.warn('🔴 [gloss] invite failed:', email, err.status);
+      results.push({ email, ok: false, error: inviteError(err) });
+    }
+  }
+  return { results };
 }
 
 async function folderId() {

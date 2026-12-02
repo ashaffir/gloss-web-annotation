@@ -1,4 +1,4 @@
-# Gloss (prototype) — v0.6.0
+# Gloss (prototype) — v0.7.0
 
 Gloss is a Chrome extension for highlighting and commenting on web pages together. Annotations are shared through a Google Drive folder, so no server is needed.
 
@@ -52,7 +52,7 @@ A workspace is one Google Drive folder. Create a folder (in My Drive or a Shared
 
 1. Load the extension (step 1) — the `manifest.json` must contain the client ID, so distribute the configured `extension/` folder.
 2. Click the Gloss icon in the toolbar → **Sign in with Google** → approve.
-3. Paste the workspace folder link → **Connect**.
+3. Under **Workspaces shared with you**, click **Join** next to your team's workspace. (Or paste a Drive folder link → **Connect**.)
 
 Sign-in lasts for the current browser session. After restarting the browser or reloading the extension, click **Sign in with Google** again; the workspace folder connection is retained.
 
@@ -89,11 +89,13 @@ After installing, each person follows "Each user" (Setup step 4) and needs the w
 
 ## Adding users to the workspace
 
-1. **Drive:** share the workspace folder with the user as **Editor** (Viewers can read annotations but can't save their own).
-2. **Google Cloud:** External audience only — add their email under **Audience → Test users**. Internal: nothing to do for users in your domain.
-3. **User:** follows "Each user" above.
+1. **Invite from Gloss:** toolbar popup → **Invite people** → enter email addresses (comma-separated, up to 20) → **Send invites**. Gloss shares the workspace folder with them as **Editor**, and Google emails each person a sharing notice with setup steps. Optionally add a link where they can get Gloss (e.g. the Web Store page or a shared zip); it's remembered for next time. You need permission to share the folder (its owner, or an editor if the owner allows editors to share).
+2. **Google Cloud (External / Testing apps only):** the admin adds their Google account under **Google Auth Platform → Audience → Test users**. Gloss can't do this step — Google has no API for it. Internal (Workspace) apps skip it.
+3. **The new user:** installs Gloss, signs in, and clicks **Join** next to the workspace under **Workspaces shared with you**.
 
-To remove a user, unshare the folder (and remove them from Test users).
+Gloss recognizes a workspace folder by a `glossWorkspace` Drive property it sets when someone with edit access connects to the folder or sends invites. You can still share the folder manually in Drive; it shows up under **Workspaces shared with you** once it's tagged.
+
+To remove a user, unshare the folder in Drive (and remove them from Test users).
 
 ## How annotations are shared
 
@@ -137,6 +139,7 @@ node --test "tests/*.test.mjs"
 - `tests/drive.test.mjs` — sign-in, Drive requests, screenshot upload/trash, file-id validation.
 - `tests/images.test.mjs` — screenshot data validation, crop math, note/screenshot parsing.
 - `tests/palette.test.mjs` — stable per-user colors, no blue/purple colors.
+- `tests/workspace.test.mjs` — invite email parsing, install-link validation, invite message, workspace labels.
 
 ## Notes / limits
 

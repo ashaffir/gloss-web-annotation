@@ -174,3 +174,48 @@ for (const badId of ['../other', 'a/b', "x' or 'y", '']) {
     assert.equal(requests.length, 0);
   });
 }
+
+test('sharing a workspace adds the person as editor and sends Google’s notification with our message', async () => {
+  const { drive, requests } = await signedIn();
+  globalThis.fetch = async (url, options) => {
+    requests.push({ url, options });
+    return Response.json({ id: 'perm1' });
+  };
+  await drive.shareFolder('folder_1', 'new@acme.com', 'Hi & welcome\nStep 1');
+  const url = new URL(requests[0].url);
+  assert.equal(url.pathname, '/drive/v3/files/folder_1/permissions');
+  assert.equal(url.searchParams.get('sendNotificationEmail'), 'true');
+  assert.equal(url.searchParams.get('emailMessage'), 'Hi & welcome\nStep 1');
+  assert.equal(requests[0].options.method, 'POST');
+  assert.deepEqual(JSON.parse(requests[0].options.body), { type: 'user', role: 'writer', emailAddress: 'new@acme.com' });
+});
+
+test('workspace folders are tagged and found by the glossWorkspace property', async () => {
+  const { drive, requests } = await signedIn();
+  globalThis.fetch = async (url, options) => {
+    requests.push({ url, options });
+    return Response.json({ files: [{ id: 'f1', name: 'Research notes' }] });
+  };
+  await drive.tagWorkspaceFolder('f1');
+  assert.deepEqual(JSON.parse(requests[0].options.body), { properties: { glossWorkspace: '1' } });
+  const folders = await drive.listWorkspaceFolders();
+  assert.deepEqual(folders, [{ id: 'f1', name: 'Research notes' }]);
+  const q = new URL(requests[1].url).searchParams;
+  assert.match(q.get('q'), /properties has \{ key='glossWorkspace' and value='1' \}/);
+  assert.equal(q.get('corpora'), 'allDrives');
+});
+
+test('a failed Drive call reports its HTTP status', async () => {
+  const { drive } = await signedIn();
+  globalThis.fetch = async () => new Response('forbidden', { status: 403 });
+  await assert.rejects(drive.shareFolder('folder_1', 'x@acme.com', 'm'), { status: 403, code: 'drive' });
+});
+
+for (const badId of ['../x', "f' or 'y"]) {
+  test(`workspace calls reject invalid folder id ${JSON.stringify(badId)}`, async () => {
+    const { drive, requests } = await signedIn();
+    await assert.rejects(drive.shareFolder(badId, 'x@acme.com', 'm'), { code: 'bad-id' });
+    await assert.rejects(drive.tagWorkspaceFolder(badId), { code: 'bad-id' });
+    assert.equal(requests.length, 0);
+  });
+}

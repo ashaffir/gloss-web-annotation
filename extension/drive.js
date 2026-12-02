@@ -6,9 +6,10 @@ let tokenRequest = null;
 let authGeneration = 0;
 
 export class DriveError extends Error {
-  constructor(message, code) {
+  constructor(message, code, status = 0) {
     super(message);
     this.code = code;
+    this.status = status;
   }
 }
 
@@ -81,7 +82,7 @@ async function request(url, options = {}, { interactive = false, retried = false
   }
   if (!res.ok) {
     const text = await res.text();
-    throw new DriveError(`Drive ${res.status}: ${text.slice(0, 300)}`, res.status === 404 ? 'not-found' : 'drive');
+    throw new DriveError(`Drive ${res.status}: ${text.slice(0, 300)}`, res.status === 404 ? 'not-found' : 'drive', res.status);
   }
   return res;
 }
@@ -116,6 +117,47 @@ export async function getFolder(folderId) {
     throw new DriveError('Not a folder', 'not-folder');
   }
   return folder;
+}
+
+const WORKSPACE_QUERY =
+  "mimeType = 'application/vnd.google-apps.folder' and trashed = false and properties has { key='glossWorkspace' and value='1' }";
+
+export async function listWorkspaceFolders() {
+  const params = new URLSearchParams({
+    q: WORKSPACE_QUERY,
+    fields: 'files(id,name,ownedByMe,owners(displayName,emailAddress),sharingUser(displayName,emailAddress))',
+    pageSize: '100',
+    corpora: 'allDrives',
+    includeItemsFromAllDrives: 'true',
+    supportsAllDrives: 'true',
+  });
+  const res = await request(`${API}/files?${params}`);
+  return (await res.json()).files || [];
+}
+
+export async function tagWorkspaceFolder(folderId) {
+  assertId(folderId);
+  await request(`${API}/files/${folderId}?supportsAllDrives=true&fields=id`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json; charset=UTF-8' },
+    body: JSON.stringify({ properties: { glossWorkspace: '1' } }),
+  });
+}
+
+export async function shareFolder(folderId, emailAddress, emailMessage) {
+  assertId(folderId);
+  const params = new URLSearchParams({
+    supportsAllDrives: 'true',
+    sendNotificationEmail: 'true',
+    emailMessage,
+    fields: 'id',
+  });
+  const res = await request(`${API}/files/${folderId}/permissions?${params}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json; charset=UTF-8' },
+    body: JSON.stringify({ type: 'user', role: 'writer', emailAddress }),
+  });
+  return res.json();
 }
 
 export async function listAnnotationFiles(folderId, props) {
