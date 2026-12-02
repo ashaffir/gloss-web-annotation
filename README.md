@@ -2,11 +2,18 @@
 
 Gloss is a Chrome extension for highlighting and commenting on web pages together. Annotations are shared through a Google Drive folder, so no server is needed.
 
+## Configured development project
+
+- Google Cloud project: [Gloss](https://console.cloud.google.com/auth/clients?project=thematic-nature-516506-m0) (`thematic-nature-516506-m0`).
+- Google Drive API is enabled, and the Web application OAuth client "Gloss Browser Sign-in" is configured in `extension/manifest.json` with redirect URI `https://hddbjjpbllaodagicelkgffdehjnpfcj.chromiumapp.org/`.
+- OAuth audience is External / Testing. Initial test user: `alfred.shaffir@gmail.com`.
+- To allow additional users, add their Google accounts under Google Auth Platform → Audience → Test users and share the workspace folder with them.
+
 ## Setup
 
 ### 1. Load the extension
 
-`chrome://extensions` → enable **Developer mode** → **Load unpacked** → select `extension/`.
+Chrome or Brave: `chrome://extensions` → enable **Developer mode** → **Load unpacked** → select `extension/`.
 
 The extension ID is fixed by `key` in `manifest.json`: `hddbjjpbllaodagicelkgffdehjnpfcj` (check it matches on the extensions page). It is the same on every machine, so one OAuth client works for all users. The matching private key `extension-key.pem` (project root, outside `extension/`) is only needed to pack or publish the extension — keep it private and don't share or commit it.
 
@@ -23,12 +30,13 @@ The extension ID is fixed by `key` in `manifest.json`: `hddbjjpbllaodagicelkgffd
 4. **Data Access** → **Add or remove scopes** → add `https://www.googleapis.com/auth/drive` → **Update** → **Save**.
 5. External only: **Audience → Test users → Add users** → add each annotator's Google email (max 100).
 6. **Clients → Create client**:
-   - **Application type:** Chrome Extension
-   - **Item ID:** `hddbjjpbllaodagicelkgffdehjnpfcj`
+   - **Application type:** Web application
+   - **Authorized redirect URI:** `https://hddbjjpbllaodagicelkgffdehjnpfcj.chromiumapp.org/`
    - **Create**, then copy the **Client ID**.
+   - The extension uses `chrome.identity.launchWebAuthFlow` and keeps access tokens in browser-session storage. No client secret is needed in the extension.
 7. Put the client ID in `extension/manifest.json` → `oauth2.client_id`, then click reload on the extension in `chrome://extensions`.
 
-External/Testing caveats: users see a "Google hasn't verified this app" warning on first sign-in (continue via **Advanced**), and Google expires testing-mode authorizations after 7 days, so users may need to sign in again. Publishing the app for everyone requires Google's verification because `drive` is a restricted scope.
+External/Testing caveats: users see a "Google hasn't verified this app" warning on first sign-in. Click **Continue**, then **Continue** on the Drive access consent screen. Google expires testing-mode authorizations after 7 days, so users may need to sign in again. Publishing the app for everyone requires Google's verification because `drive` is a restricted scope.
 
 ### 3. Create the workspace
 
@@ -39,6 +47,8 @@ A workspace is one Google Drive folder. Create a folder (in My Drive or a Shared
 1. Load the extension (step 1) — the `manifest.json` must contain the client ID, so distribute the configured `extension/` folder.
 2. Click the Gloss icon in the toolbar → **Sign in with Google** → approve.
 3. Paste the workspace folder link → **Connect**.
+
+Sign-in lasts for the current browser session. After restarting the browser or reloading the extension, click **Sign in with Google** again; the workspace folder connection is retained.
 
 ## Installing Gloss for your team
 
@@ -61,7 +71,7 @@ Downsides: no auto-updates (re-share the files; users click reload on `chrome://
    - **Private** — only accounts in your Google Workspace domain can install it.
 4. After Google's review (usually a few days), send the store link. Users click **Add to Chrome**; updates install automatically.
 
-The store may assign a different extension ID than `hddbjjpbllaodagicelkgffdehjnpfcj`. If it does, update the **Item ID** of your OAuth client in Google Cloud to the store ID.
+The store may assign a different extension ID than `hddbjjpbllaodagicelkgffdehjnpfcj`. If it does, update the OAuth client's **Authorized redirect URI** to `https://<store-extension-id>.chromiumapp.org/`.
 
 ### Option 3 — Force-install via Google Workspace admin
 
@@ -98,6 +108,14 @@ To remove a user, unshare the folder (and remove them from Test users).
 One JSON file per (page, user) in the shared folder: `<sha256(normalized URL)>__<email>.json`, with Drive `properties` `urlHash` and `userEmail` for lookup. Annotations follow the W3C Web Annotation model (`TextQuoteSelector` + `TextPositionSelector`).
 
 URL normalization drops the `#fragment`, tracking parameters (`utm_*`, `fbclid`, `gclid`, …) and trailing slashes, and sorts query parameters.
+
+## Tests
+
+Run the authentication tests from the project root with Node.js:
+
+```sh
+node --test tests/drive.test.mjs
+```
 
 ## Notes / limits
 

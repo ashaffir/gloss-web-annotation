@@ -1,6 +1,9 @@
 const API = 'https://www.googleapis.com/drive/v3';
 const UPLOAD = 'https://www.googleapis.com/upload/drive/v3';
 const ID_PATTERN = /^[\w-]+$/;
+const AUTH_KEY = 'googleAuth';
+let tokenRequest = null;
+let authGeneration = 0;
 
 export class DriveError extends Error {
   constructor(message, code) {
@@ -9,14 +12,60 @@ export class DriveError extends Error {
   }
 }
 
-async function getToken(interactive) {
+async function authorize(interactive) {
+  const generation = authGeneration;
+  const { [AUTH_KEY]: cached } = await chrome.storage.session.get(AUTH_KEY);
+  if (cached?.token && cached.expiresAt > Date.now() + 60000) return cached.token;
+  if (!interactive && !cached) throw new DriveError('Sign in with Google first', 'auth');
+
+  const redirectUri = chrome.identity.getRedirectURL();
+  const state = crypto.randomUUID();
+  const { oauth2 } = chrome.runtime.getManifest();
+  const params = new URLSearchParams({
+    client_id: oauth2.client_id,
+    redirect_uri: redirectUri,
+    response_type: 'token',
+    scope: oauth2.scopes.join(' '),
+    state,
+    prompt: interactive ? 'select_account' : 'none',
+  });
   try {
-    const result = await chrome.identity.getAuthToken({ interactive });
-    const token = typeof result === 'string' ? result : result?.token;
-    if (!token) throw new Error('No token');
+    const result = await chrome.identity.launchWebAuthFlow({
+      url: `https://accounts.google.com/o/oauth2/v2/auth?${params}`,
+      interactive,
+    });
+    const callback = new URL(result);
+    const expected = new URL(redirectUri);
+    const fields = new URLSearchParams(callback.hash.slice(1));
+    if (callback.origin !== expected.origin || callback.pathname !== expected.pathname || fields.get('state') !== state) {
+      throw new Error('Invalid sign-in response');
+    }
+    if (fields.has('error')) throw new Error(fields.get('error'));
+    const token = fields.get('access_token');
+    const lifetime = Number(fields.get('expires_in'));
+    if (!token || !Number.isFinite(lifetime) || lifetime <= 0) throw new Error('Invalid access token');
+    if (generation !== authGeneration) throw new Error('Sign-in was cancelled');
+    await chrome.storage.session.set({ [AUTH_KEY]: { token, expiresAt: Date.now() + lifetime * 1000 } });
     return token;
   } catch (err) {
     throw new DriveError(`Not signed in: ${err.message}`, 'auth');
+  }
+}
+
+async function getToken(interactive) {
+  if (tokenRequest) {
+    try {
+      return await tokenRequest;
+    } catch (err) {
+      if (!interactive) throw err;
+    }
+  }
+  const pending = authorize(interactive);
+  tokenRequest = pending;
+  try {
+    return await pending;
+  } finally {
+    if (tokenRequest === pending) tokenRequest = null;
   }
 }
 
@@ -27,7 +76,7 @@ async function request(url, options = {}, { interactive = false, retried = false
     headers: { ...(options.headers || {}), Authorization: `Bearer ${token}` },
   });
   if (res.status === 401 && !retried) {
-    await chrome.identity.removeCachedAuthToken({ token });
+    await chrome.storage.session.set({ [AUTH_KEY]: { expiresAt: 0 } });
     return request(url, options, { interactive, retried: true });
   }
   if (!res.ok) {
@@ -47,6 +96,9 @@ export async function signIn() {
 }
 
 export async function signOut() {
+  authGeneration++;
+  tokenRequest = null;
+  await chrome.storage.session.remove(AUTH_KEY);
   await chrome.identity.clearAllCachedAuthTokens();
 }
 

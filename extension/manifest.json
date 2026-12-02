@@ -24,7 +24,7 @@
     "default_title": "Gloss"
   },
   "oauth2": {
-    "client_id": "YOUR_CLIENT_ID.apps.googleusercontent.com",
+    "client_id": "741994292837-i9chd73ak78a1till666pm061oua2vum.apps.googleusercontent.com",
     "scopes": ["https://www.googleapis.com/auth/drive"]
   }
 }
