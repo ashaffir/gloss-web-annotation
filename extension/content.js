@@ -40,6 +40,53 @@
     return `hsla(${userHue(email)}, 100%, 60%, 0.38)`;
   }
 
+  // Keep in sync with noteText()/screenshotFileIds() in images.js (content scripts can't import modules).
+  function bodiesOf(a) {
+    const body = a?.body;
+    return Array.isArray(body) ? body : body ? [body] : [];
+  }
+
+  function noteText(a) {
+    return bodiesOf(a).find((b) => b?.type === 'TextualBody')?.value || '';
+  }
+
+  function screenshotFileId(a) {
+    const image = bodiesOf(a).find((b) => b?.type === 'Image');
+    return /^https:\/\/drive\.google\.com\/file\/d\/([\w-]+)\/view$/.exec(image?.id || '')?.[1] || null;
+  }
+
+  // Images are drawn on <canvas> from an ImageBitmap so the page's CSP (img-src) can't block them.
+  function dataUrlToBlob(dataUrl) {
+    const [head, data = ''] = dataUrl.split(',');
+    const type = /^data:(image\/(?:jpeg|png));base64$/.exec(head)?.[1];
+    if (!type) throw new Error('Invalid image data');
+    const binary = atob(data);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    return new Blob([bytes], { type });
+  }
+
+  async function drawImage(canvas, dataUrl) {
+    const bitmap = await createImageBitmap(dataUrlToBlob(dataUrl));
+    canvas.width = bitmap.width;
+    canvas.height = bitmap.height;
+    canvas.getContext('2d').drawImage(bitmap, 0, 0);
+    bitmap.close();
+  }
+
+  const imageRequests = new Map();
+  function loadScreenshot(fileId) {
+    if (!imageRequests.has(fileId)) {
+      const pending = send({ type: 'screenshot', fileId }).then((res) => {
+        if (!res?.dataUrl) throw new Error(res?.error || 'Screenshot unavailable');
+        return res.dataUrl;
+      });
+      imageRequests.set(fileId, pending);
+      pending.catch(() => imageRequests.delete(fileId));
+    }
+    return imageRequests.get(fileId);
+  }
+
   async function send(msg) {
     try {
       return await chrome.runtime.sendMessage(msg);
@@ -69,6 +116,7 @@
         button.primary, button.primary:hover { color: var(--paper); }
       }
       * { box-sizing: border-box; font-family: var(--sans); -webkit-font-smoothing: antialiased; }
+      [hidden] { display: none !important; }
       .panel {
         position: absolute; display: none; color: var(--ink); font-size: 14px; line-height: 1.5;
         background: var(--paper); border: 1px solid var(--line); border-radius: 14px;
@@ -101,6 +149,30 @@
       .hint { flex: 1; font-size: 12px; color: var(--graphite); }
       .hint.error { color: var(--danger); }
 
+      .tools { display: flex; gap: 2px; margin: 6px 0 0 -8px; }
+      .tools button { padding: 7px 8px; display: flex; align-items: center; gap: 6px; }
+      .tools svg { width: 16px; height: 16px; flex: none; }
+      .shot { position: relative; margin-top: 10px; }
+      .shot canvas, canvas.thumb { display: block; max-width: 100%; width: auto; height: auto; border-radius: 8px;
+                                   border: 1px solid var(--line); background: var(--mist); }
+      .shot canvas { max-height: 180px; }
+      .shot button { position: absolute; top: 6px; right: 6px; padding: 5px 10px; font-size: 12px;
+                     background: var(--paper); border-color: var(--line); color: var(--ink); }
+      canvas.thumb { margin-top: 8px; max-height: 150px; cursor: zoom-in; }
+      #snap { position: fixed; inset: 0; display: none; cursor: crosshair; background: rgba(27,30,46,.28); }
+      #snap.open { display: block; }
+      #snap.dragging { background: transparent; }
+      .snap-box { position: fixed; display: none; border: 2px solid var(--marker); border-radius: 3px;
+                  box-shadow: 0 0 0 100vmax rgba(27,30,46,.28); }
+      #snap.dragging .snap-box { display: block; }
+      .snap-hint { position: fixed; top: 16px; left: 50%; transform: translateX(-50%); pointer-events: none;
+                   background: var(--ink); color: var(--paper); padding: 9px 16px; border-radius: 999px;
+                   font-size: 13px; font-weight: 500; box-shadow: 0 8px 24px rgba(0,0,0,.25); }
+      #lightbox { position: fixed; inset: 0; display: none; place-items: center; background: rgba(15,17,28,.8); cursor: zoom-out; }
+      #lightbox.open { display: grid; }
+      #lightbox canvas { max-width: 92vw; max-height: 92vh; width: auto; height: auto; border-radius: 10px;
+                         box-shadow: 0 24px 64px rgba(0,0,0,.45); }
+
       #card { width: 340px; max-height: 360px; overflow: auto; padding: 6px; }
       .item { padding: 10px; display: grid; grid-template-columns: 28px 1fr; gap: 0 10px; border-radius: 10px; }
       .item + .item { border-top: 1px solid var(--line); border-radius: 0; }
@@ -118,6 +190,11 @@
     <div id="editor" class="panel" role="dialog" aria-label="Add a note">
       <p class="quote"><span></span></p>
       <textarea placeholder="Add a note, or leave empty to just highlight"></textarea>
+      <div class="shot" hidden><canvas></canvas><button data-act="remove-shot">Remove</button></div>
+      <div class="tools">
+        <button data-act="snap-selection" title="Screenshot the highlighted text"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>Capture selection</button>
+        <button data-act="snap-area" title="Drag to screenshot any part of the page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg>Capture area</button>
+      </div>
       <div class="row">
         <span class="hint"></span>
         <button data-act="cancel">Cancel</button>
@@ -125,6 +202,8 @@
       </div>
     </div>
     <div id="card" class="panel" role="dialog" aria-label="Notes"></div>
+    <div id="snap"><div class="snap-hint">Drag to select an area. Press Esc to cancel.</div><div class="snap-box"></div></div>
+    <div id="lightbox" role="dialog" aria-label="Screenshot"><canvas></canvas></div>
   `;
   document.documentElement.appendChild(host);
 
@@ -137,7 +216,17 @@
   const saveButton = editor.querySelector('[data-act="save"]');
   const isMac = /Mac/.test(navigator.platform);
   const SAVE_HINT = isMac ? '⌘↵ to save' : 'Ctrl+Enter to save';
+  const shotBox = editor.querySelector('.shot');
+  const shotCanvas = shotBox.querySelector('canvas');
+  const tools = editor.querySelector('.tools');
+  const snap = shadow.getElementById('snap');
+  const snapBox = snap.querySelector('.snap-box');
+  const lightbox = shadow.getElementById('lightbox');
+  const lightboxCanvas = lightbox.querySelector('canvas');
   let pendingSelectors = null;
+  let pendingRange = null;
+  let pendingShot = null;
+  let snapStart = null;
 
   function place(panel, rect) {
     panel.classList.add('open');
@@ -187,7 +276,10 @@
   });
 
   document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape') close(addPanel, card, editor);
+    if (event.key !== 'Escape') return;
+    if (snap.classList.contains('open')) return endSnap();
+    if (lightbox.classList.contains('open')) return lightbox.classList.remove('open');
+    close(addPanel, card, editor);
   });
 
   addPanel.addEventListener('mousedown', (event) => event.preventDefault());
@@ -196,8 +288,10 @@
     if (!sel.rangeCount) return;
     const range = sel.getRangeAt(0);
     pendingSelectors = A.describe(range);
+    pendingRange = range.cloneRange();
     close(addPanel);
     if (!pendingSelectors) return;
+    setShot(null);
     const exact = pendingSelectors[0].exact.replace(/\s+/g, ' ').trim();
     editorQuote.textContent = exact.length > 160 ? `${exact.slice(0, 160)}…` : exact;
     textarea.value = '';
@@ -207,10 +301,111 @@
     textarea.focus();
   });
 
+  function setShot(dataUrl) {
+    pendingShot = dataUrl;
+    shotBox.hidden = !dataUrl;
+    tools.hidden = !!dataUrl;
+    if (dataUrl) drawImage(shotCanvas, dataUrl).catch(() => setShot(null));
+  }
+
+  // Wait until the hidden Gloss UI is painted out; the timeout covers tabs where rAF is throttled.
+  const afterPaint = () =>
+    new Promise((resolve) => {
+      requestAnimationFrame(() => requestAnimationFrame(resolve));
+      setTimeout(resolve, 120);
+    });
+
+  async function attachCapture(rect) {
+    setHint('Capturing…');
+    host.style.visibility = 'hidden';
+    await afterPaint();
+    let res;
+    try {
+      res = await send({
+        type: 'capture',
+        rect: { x: rect.left, y: rect.top, width: rect.width, height: rect.height },
+        viewport: { width: window.innerWidth, height: window.innerHeight },
+      });
+    } finally {
+      host.style.visibility = '';
+    }
+    if (!res?.dataUrl) {
+      setHint(res?.code === 'capture' ? res.error : 'Couldn’t capture the screen. Try again.', true);
+      console.warn('🔴 [gloss] capture failed:', res?.error);
+      return;
+    }
+    console.log('📸 [gloss] screenshot captured', `${res.width}×${res.height}`);
+    setShot(res.dataUrl);
+    setHint(SAVE_HINT);
+    textarea.focus();
+  }
+
+  function selectionRect() {
+    const r = pendingRange?.getBoundingClientRect();
+    if (!r?.width) return null;
+    const pad = 24;
+    const left = Math.max(0, r.left - pad);
+    const top = Math.max(0, r.top - pad);
+    const right = Math.min(window.innerWidth, r.right + pad);
+    const bottom = Math.min(window.innerHeight, r.bottom + pad);
+    if (right - left < 8 || bottom - top < 8) return null;
+    return { left, top, width: right - left, height: bottom - top };
+  }
+
+  function snapRect(event) {
+    const left = Math.min(snapStart.x, event.clientX);
+    const top = Math.min(snapStart.y, event.clientY);
+    return { left, top, width: Math.abs(event.clientX - snapStart.x), height: Math.abs(event.clientY - snapStart.y) };
+  }
+
+  function startSnap() {
+    editor.classList.remove('open');
+    snap.classList.add('open');
+  }
+
+  function endSnap() {
+    snap.classList.remove('open', 'dragging');
+    snapStart = null;
+    editor.classList.add('open');
+  }
+
+  snap.addEventListener('pointerdown', (event) => {
+    event.preventDefault();
+    snapStart = { x: event.clientX, y: event.clientY };
+    snap.setPointerCapture(event.pointerId);
+    snap.classList.add('dragging');
+    Object.assign(snapBox.style, { left: `${snapStart.x}px`, top: `${snapStart.y}px`, width: '0px', height: '0px' });
+  });
+
+  snap.addEventListener('pointermove', (event) => {
+    if (!snapStart) return;
+    const r = snapRect(event);
+    Object.assign(snapBox.style, { left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px` });
+  });
+
+  snap.addEventListener('pointerup', (event) => {
+    if (!snapStart) return;
+    const rect = snapRect(event);
+    endSnap();
+    if (rect.width < 8 || rect.height < 8) return;
+    attachCapture(rect);
+  });
+
+  async function openLightbox(fileId) {
+    try {
+      await drawImage(lightboxCanvas, await loadScreenshot(fileId));
+      lightbox.classList.add('open');
+    } catch (err) {
+      console.warn('🔴 [gloss] screenshot not loaded:', err.message);
+    }
+  }
+
+  lightbox.addEventListener('click', () => lightbox.classList.remove('open'));
+
   async function save() {
     if (!pendingSelectors || saveButton.disabled) return;
     saveButton.disabled = true;
-    setHint('Saving…');
+    setHint(pendingShot ? 'Uploading screenshot…' : 'Saving…');
     const annotation = {
       '@context': 'http://www.w3.org/ns/anno.jsonld',
       id: `urn:uuid:${crypto.randomUUID()}`,
@@ -220,7 +415,14 @@
       body: { type: 'TextualBody', value: textarea.value.trim(), format: 'text/plain' },
       target: { source: state.url, selector: pendingSelectors },
     };
-    const res = await send({ type: 'add', url: state.url, title: document.title, urlHash: state.urlHash, annotation });
+    const res = await send({
+      type: 'add',
+      url: state.url,
+      title: document.title,
+      urlHash: state.urlHash,
+      annotation,
+      screenshot: pendingShot || undefined,
+    });
     if (res?.error) {
       saveButton.disabled = false;
       setHint(
@@ -237,8 +439,10 @@
     console.log('🟢 [gloss] annotation saved');
     close(editor);
     window.getSelection().removeAllRanges();
-    state.annotations.set(annotation.id, annotation);
-    state.orphans.add(annotation.id);
+    const saved = res.annotation || annotation;
+    setShot(null);
+    state.annotations.set(saved.id, saved);
+    state.orphans.add(saved.id);
     anchorOrphans();
   }
 
@@ -250,9 +454,16 @@
   });
 
   editor.addEventListener('click', (event) => {
-    const act = event.target.dataset?.act;
+    const act = event.target.closest?.('[data-act]')?.dataset.act;
     if (act === 'cancel') close(editor);
     if (act === 'save') save();
+    if (act === 'remove-shot') setShot(null);
+    if (act === 'snap-area') startSnap();
+    if (act === 'snap-selection') {
+      const rect = selectionRect();
+      if (rect) attachCapture(rect);
+      else setHint('Scroll the highlighted text into view, then try again.', true);
+    }
   });
 
   function el(tag, attrs = {}, ...children) {
@@ -268,6 +479,17 @@
     return button;
   }
 
+  function thumbnail(fileId) {
+    const canvas = el('canvas', { className: 'thumb', title: 'View screenshot' });
+    canvas.width = 300;
+    canvas.height = 80;
+    loadScreenshot(fileId)
+      .then((dataUrl) => drawImage(canvas, dataUrl))
+      .catch(() => canvas.replaceWith(el('div', { className: 'body empty', textContent: 'Screenshot unavailable' })));
+    canvas.addEventListener('click', () => openLightbox(fileId));
+    return canvas;
+  }
+
   function showCard(ids, rect) {
     const items = ids.map((id) => state.annotations.get(id)).filter(Boolean);
     if (!items.length) return;
@@ -277,7 +499,8 @@
         const who = mine ? 'You' : a.creator?.name || a.creator?.email || 'Someone';
         const avatar = el('div', { className: 'avatar', textContent: who.charAt(0).toUpperCase() });
         avatar.style.background = `hsl(${userHue(a.creator?.email)} 95% 72%)`;
-        const note = a.body?.value;
+        const note = noteText(a);
+        const fileId = screenshotFileId(a);
         return el(
           'div',
           { className: 'item' },
@@ -292,7 +515,8 @@
               el('span', { className: 'when', textContent: timeAgo(a.created), title: a.created ? new Date(a.created).toLocaleString() : '' }),
               mine && deleteButton(a.id),
             ),
-            el('div', { className: note ? 'body' : 'body empty', textContent: note || 'Highlighted without a note' }),
+            (note || !fileId) && el('div', { className: note ? 'body' : 'body empty', textContent: note || 'Highlighted without a note' }),
+            fileId && thumbnail(fileId),
           ),
         );
       }),

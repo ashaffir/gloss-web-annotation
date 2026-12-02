@@ -1,4 +1,5 @@
 import { paintAvatar } from './color.js';
+import { noteText, screenshotFileIds } from './images.js';
 
 const $ = (id) => document.getElementById(id);
 let pages = [];
@@ -53,13 +54,43 @@ function el(tag, attrs = {}, ...children) {
   return node;
 }
 
+const screenshots = new Map();
+function loadScreenshot(fileId) {
+  if (!screenshots.has(fileId)) {
+    const pending = chrome.runtime.sendMessage({ type: 'screenshot', fileId }).then((res) => {
+      if (!res?.dataUrl) throw new Error(res?.error || 'Screenshot unavailable');
+      return res.dataUrl;
+    });
+    screenshots.set(fileId, pending);
+    pending.catch(() => screenshots.delete(fileId));
+  }
+  return screenshots.get(fileId);
+}
+
+function thumbnail(fileId) {
+  const button = el('button', { className: 'shot', type: 'button', title: 'View screenshot' });
+  const img = el('img', { alt: 'Screenshot' });
+  button.append(img);
+  loadScreenshot(fileId)
+    .then((src) => (img.src = src))
+    .catch(() => button.replaceWith(el('div', { className: 'shot-missing', textContent: 'Screenshot unavailable' })));
+  button.addEventListener('click', async () => {
+    $('lightbox-img').src = await loadScreenshot(fileId);
+    $('lightbox').showModal();
+  });
+  return button;
+}
+
 function noteItem(page, a) {
   const quote = quoteOf(a);
+  const note = noteText(a);
+  const [fileId] = screenshotFileIds(a);
   return el(
     'li',
     { className: 'note' },
     quote && el('p', { className: 'quote' }, el('mark', { textContent: quote })),
-    a.body?.value && el('div', { className: 'body', textContent: a.body.value }),
+    note && el('div', { className: 'body', textContent: note }),
+    fileId && thumbnail(fileId),
     el(
       'div',
       { className: 'meta' },
@@ -76,7 +107,7 @@ function emptyState(big, small) {
 function render() {
   const term = $('filter').value.trim().toLowerCase();
   const matches = (page, a) =>
-    !term || [page.title, page.url, quoteOf(a), a.body?.value].some((v) => (v || '').toLowerCase().includes(term));
+    !term || [page.title, page.url, quoteOf(a), noteText(a)].some((v) => (v || '').toLowerCase().includes(term));
 
   const container = $('pages');
   container.replaceChildren();
@@ -139,4 +170,5 @@ async function load() {
 }
 
 $('filter').addEventListener('input', render);
+$('lightbox').addEventListener('click', () => $('lightbox').close());
 load();

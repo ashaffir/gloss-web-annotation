@@ -131,3 +131,46 @@ test('sign-out during authorization cannot restore the session', async () => {
   await rejected;
   assert.equal(storage.googleAuth, undefined);
 });
+
+async function signedIn() {
+  const ctx = await setup();
+  ctx.storage.googleAuth = { token: 'live', expiresAt: Date.now() + 3600000 };
+  return ctx;
+}
+
+test('screenshot upload sends metadata and image bytes as one multipart request', async () => {
+  const { drive, requests } = await signedIn();
+  globalThis.fetch = async (url, options) => {
+    requests.push({ url, options });
+    return Response.json({ id: 'img123' });
+  };
+  const image = new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0x00])], { type: 'image/jpeg' });
+  const file = await drive.createBinary('folder_1', 'screenshot__x.jpg', { glossKind: 'screenshot' }, image);
+  assert.equal(file.id, 'img123');
+  const { url, options } = requests[0];
+  assert.match(url, /^https:\/\/www\.googleapis\.com\/upload\/drive\/v3\/files\?uploadType=multipart/);
+  assert.match(options.headers['Content-Type'], /^multipart\/related; boundary=/);
+  const body = new Uint8Array(await options.body.arrayBuffer());
+  const text = Buffer.from(body).toString('latin1');
+  assert.ok(text.includes('"parents":["folder_1"]'));
+  assert.ok(text.includes('"mimeType":"image/jpeg"'));
+  assert.ok(text.includes('"glossKind":"screenshot"'));
+  assert.ok(text.includes('\xff\xd8\xff\x00'));
+});
+
+test('trashing a screenshot moves it to the Drive trash', async () => {
+  const { drive, requests } = await signedIn();
+  await drive.trashFile('img_123');
+  assert.equal(requests[0].options.method, 'PATCH');
+  assert.match(requests[0].url, /\/files\/img_123\?/);
+  assert.deepEqual(JSON.parse(requests[0].options.body), { trashed: true });
+});
+
+for (const badId of ['../other', 'a/b', "x' or 'y", '']) {
+  test(`screenshot calls reject invalid file id ${JSON.stringify(badId)} without a request`, async () => {
+    const { drive, requests } = await signedIn();
+    await assert.rejects(drive.readBlob(badId), { code: 'bad-id' });
+    await assert.rejects(drive.trashFile(badId), { code: 'bad-id' });
+    assert.equal(requests.length, 0);
+  });
+}

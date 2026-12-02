@@ -32,6 +32,14 @@
     .note .meta { margin-top: 8px; display: flex; gap: 14px; font-size: 12px; color: var(--graphite); }
     .note .meta a { color: var(--quill); text-decoration: none; font-weight: 500; }
     .note .meta a:hover { text-decoration: underline; }
+    .note .shot { display: block; margin-top: 10px; padding: 0; border: 1px solid var(--line); border-radius: 10px;
+                  overflow: hidden; background: var(--mist); cursor: zoom-in; max-width: 420px; }
+    .note .shot:hover { border-color: var(--graphite); }
+    .note .shot img { display: block; width: 100%; max-height: 220px; object-fit: cover; object-position: top left; min-height: 60px; }
+    .shot-missing { margin-top: 8px; font-size: 12px; color: var(--graphite); }
+    #lightbox { border: none; padding: 0; background: transparent; max-width: 94vw; max-height: 94vh; cursor: zoom-out; }
+    #lightbox::backdrop { background: rgba(15,17,28,.8); }
+    #lightbox img { display: block; max-width: 94vw; max-height: 94vh; border-radius: 10px; }
     .empty { padding: 48px 0; text-align: center; color: var(--graphite); }
     .empty p { margin: 6px 0; }
     .empty .big { font: italic 20px/1.4 var(--serif); color: var(--ink); }
@@ -55,6 +63,7 @@
     <div id="summary">Loading your notes…</div>
     <div id="pages"></div>
   </main>
+  <dialog id="lightbox" aria-label="Screenshot"><img id="lightbox-img" alt="Screenshot"></dialog>
   <script src="dashboard.js" type="module"></script>
 </body>
 </html>

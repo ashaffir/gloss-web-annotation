@@ -1,4 +1,4 @@
-# Gloss (prototype) — v0.3.0
+# Gloss (prototype) — v0.4.0
 
 Gloss is a Chrome extension for highlighting and commenting on web pages together. Annotations are shared through a Google Drive folder, so no server is needed.
 
@@ -16,6 +16,12 @@ Gloss is a Chrome extension for highlighting and commenting on web pages togethe
 Chrome or Brave: `chrome://extensions` → enable **Developer mode** → **Load unpacked** → select `extension/`.
 
 The extension ID is fixed by `key` in `manifest.json`: `hddbjjpbllaodagicelkgffdehjnpfcj` (check it matches on the extensions page). It is the same on every machine, so one OAuth client works for all users. The matching private key `extension-key.pem` (project root, outside `extension/`) is only needed to pack or publish the extension — keep it private and don't share or commit it.
+
+#### Extension key backup
+
+- `extension-key.pem` is excluded from git (`.gitignore` has `*.pem`). Loading the extension unpacked only needs the public `key` in `manifest.json`, which is committed.
+- Keep a private backup of the `.pem` (password manager or a private Drive folder) and copy it to any other machine that packs or publishes the extension. Don't regenerate it.
+- If the `.pem` is ever lost, a new key means a new extension ID: update `key` in `manifest.json`, update the OAuth client's redirect URI to the new `https://<new-id>.chromiumapp.org/`, and everyone reinstalls.
 
 ### 2. Google Cloud setup (once, by the workspace admin)
 
@@ -99,27 +105,39 @@ To remove a user, unshare the folder (and remove them from Test users).
 ## Usage
 
 - Select text on a page → **Annotate** → write a note (optional) → **Save** (or ⌘/Ctrl+Enter).
-- Click a highlight to see the notes on it (author, date). You can delete your own.
-- Toolbar popup → **Open my annotations** opens a dashboard listing everything you annotated, grouped by page, with search and "Show on page" links that scroll to the highlighted text.
+- Add a screenshot while writing a note:
+  - **Capture selection** — captures the highlighted text with a little margin around it.
+  - **Capture area** — the page dims; drag a rectangle over any part of the page (Esc cancels).
+  - The screenshot appears in the note editor; **Remove** discards it. It's uploaded when you click **Save**.
+- Click a highlight to see the notes on it (author, date, screenshot). Click a screenshot to enlarge it. You can delete your own notes; deleting a note also moves its screenshot to the Drive trash.
+- Toolbar popup → **Open my annotations** opens a dashboard listing everything you annotated, grouped by page, with screenshots, search and "Show on page" links that scroll to the highlighted text.
 - Other users' annotations appear on page load and are polled every 30s. The popup's **Refresh** button forces an update.
 
 ## Storage
 
 One JSON file per (page, user) in the shared folder: `<sha256(normalized URL)>__<email>.json`, with Drive `properties` `urlHash` and `userEmail` for lookup. Annotations follow the W3C Web Annotation model (`TextQuoteSelector` + `TextPositionSelector`).
 
+Screenshots are separate JPEG files in the same folder, named `screenshot__<annotation uuid>.jpg`, with Drive `properties` `glossKind=screenshot` and `annotationId`. The annotation links to its screenshot through a second W3C body: `{ "type": "Image", "id": "https://drive.google.com/file/d/<fileId>/view", "format": "image/jpeg" }`. Screenshots are capped at 1600px wide.
+
 URL normalization drops the `#fragment`, tracking parameters (`utm_*`, `fbclid`, `gclid`, …) and trailing slashes, and sorts query parameters.
 
 ## Tests
 
-Run the authentication tests from the project root with Node.js:
+Run from the project root with Node.js:
 
 ```sh
-node --test tests/drive.test.mjs
+node --test "tests/*.test.mjs"
 ```
+
+- `tests/drive.test.mjs` — sign-in, Drive requests, screenshot upload/trash, file-id validation.
+- `tests/images.test.mjs` — screenshot data validation, crop math, note/screenshot parsing.
 
 ## Notes / limits
 
 - Uses the full `drive` scope. `drive.file` is not enough, because with it a user can't read files that other users created.
 - No real-time updates; changes are picked up by polling.
 - Permissions follow Drive sharing: anyone with edit access to the folder can modify any file in it.
+- Screenshots capture only the visible part of the tab, and need the `<all_urls>` site permission (Chrome's install warning is unchanged because the content scripts already run on all sites).
+- Screenshots count against the uploader's Drive storage (or the Shared Drive's), about 50–400 KB each. Everyone in the workspace can see them, so avoid capturing private information.
+- Teammates on an older Gloss version still see notes that have screenshots, but not the screenshot itself.
 - Highlights whose text is no longer on the page are listed in the popup as "couldn’t be placed".

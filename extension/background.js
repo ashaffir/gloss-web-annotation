@@ -1,18 +1,35 @@
 import * as drive from './drive.js';
+import {
+  CAPTURE_MAX_BYTES,
+  blobToDataUrl,
+  cropBox,
+  dataUrlToBlob,
+  imageBody,
+  screenshotFileIds,
+} from './images.js';
 
+const ANNOTATION_ID = /^urn:uuid:([0-9a-f-]{36})$/;
+const IMAGE_CACHE_LIMIT = 40;
 const fileCache = new Map();
+const imageCache = new Map();
 const writeQueues = new Map();
 let currentUser = null;
 
-chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
-  handle(msg).then(sendResponse, (err) => {
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  handle(msg, sender).then(sendResponse, (err) => {
     console.warn('🔴 [gloss]', msg.type, err);
     sendResponse({ error: err.message, code: err.code || 'unknown' });
   });
   return true;
 });
 
-async function handle(msg) {
+function codedError(message, code) {
+  const err = new Error(message);
+  err.code = code;
+  return err;
+}
+
+async function handle(msg, sender) {
   switch (msg.type) {
     case 'signin':
       currentUser = await drive.signIn();
@@ -32,9 +49,13 @@ async function handle(msg) {
     case 'my-annotations':
       return myAnnotations();
     case 'add':
-      return serialized(msg.urlHash, () => mutate(msg, (list) => [...list, msg.annotation]));
+      return serialized(msg.urlHash, () => addAnnotation(msg));
     case 'delete':
-      return serialized(msg.urlHash, () => mutate(msg, (list) => list.filter((a) => a.id !== msg.id)));
+      return serialized(msg.urlHash, () => deleteAnnotation(msg));
+    case 'capture':
+      return capture(msg, sender);
+    case 'screenshot':
+      return screenshot(msg.fileId);
     default:
       throw new Error(`Unknown message: ${msg.type}`);
   }
@@ -122,4 +143,69 @@ async function mutate({ urlHash, url, title }, change) {
   fileCache.set(saved.id, { modifiedTime: saved.modifiedTime, data });
   console.log('🟢 [gloss] saved', data.annotations.length, 'annotations for', url);
   return { ok: true };
+}
+
+async function addAnnotation(msg) {
+  let annotation = msg.annotation;
+  let screenshotId = null;
+  if (msg.screenshot) {
+    const uuid = ANNOTATION_ID.exec(annotation?.id || '')?.[1];
+    if (!uuid) throw codedError('Invalid annotation id', 'bad-request');
+    const blob = dataUrlToBlob(msg.screenshot);
+    if (blob.type !== 'image/jpeg') throw codedError('Screenshots must be JPEG', 'bad-request');
+    const bitmap = await createImageBitmap(blob);
+    const folder = await folderId();
+    const file = await drive.createBinary(folder, `screenshot__${uuid}.jpg`, { glossKind: 'screenshot', annotationId: annotation.id }, blob);
+    screenshotId = file.id;
+    annotation = { ...annotation, body: [annotation.body, imageBody(file.id, bitmap.width, bitmap.height)] };
+    bitmap.close();
+    console.log('📸 [gloss] screenshot uploaded', file.id);
+  }
+  try {
+    await mutate(msg, (list) => [...list, annotation]);
+  } catch (err) {
+    if (screenshotId) await drive.trashFile(screenshotId).catch(() => {});
+    throw err;
+  }
+  return { ok: true, annotation };
+}
+
+async function deleteAnnotation(msg) {
+  let removed = [];
+  const result = await mutate(msg, (list) => {
+    removed = list.filter((a) => a.id === msg.id);
+    return list.filter((a) => a.id !== msg.id);
+  });
+  for (const fileId of removed.flatMap(screenshotFileIds)) {
+    imageCache.delete(fileId);
+    await drive.trashFile(fileId).catch((err) => console.warn('🟠 [gloss] screenshot not removed:', fileId, err.message));
+  }
+  return result;
+}
+
+async function capture(msg, sender) {
+  const tab = sender.tab;
+  if (!tab?.active) throw codedError('Screenshots work only in the active tab', 'capture');
+  const shot = await chrome.tabs.captureVisibleTab(tab.windowId, { format: 'png' });
+  const bitmap = await createImageBitmap(dataUrlToBlob(shot, CAPTURE_MAX_BYTES));
+  try {
+    const box = cropBox(msg.rect, msg.viewport, bitmap);
+    if (!box) throw codedError('The captured area is empty', 'capture');
+    const canvas = new OffscreenCanvas(box.dw, box.dh);
+    canvas.getContext('2d').drawImage(bitmap, box.sx, box.sy, box.sw, box.sh, 0, 0, box.dw, box.dh);
+    const blob = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.88 });
+    return { dataUrl: await blobToDataUrl(blob), width: box.dw, height: box.dh };
+  } finally {
+    bitmap.close();
+  }
+}
+
+async function screenshot(fileId) {
+  if (!imageCache.has(fileId)) {
+    const pending = drive.readBlob(fileId).then(blobToDataUrl);
+    imageCache.set(fileId, pending);
+    pending.catch(() => imageCache.delete(fileId));
+    if (imageCache.size > IMAGE_CACHE_LIMIT) imageCache.delete(imageCache.keys().next().value);
+  }
+  return { dataUrl: await imageCache.get(fileId) };
 }

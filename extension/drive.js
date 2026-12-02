@@ -166,6 +166,39 @@ export async function createJson(folderId, name, properties, data) {
   return res.json();
 }
 
+export async function createBinary(folderId, name, properties, blob) {
+  assertId(folderId);
+  const boundary = `wa-${crypto.randomUUID()}`;
+  const metadata = { name, parents: [folderId], mimeType: blob.type, properties };
+  const body = new Blob([
+    `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(metadata)}\r\n` +
+      `--${boundary}\r\nContent-Type: ${blob.type}\r\n\r\n`,
+    blob,
+    `\r\n--${boundary}--`,
+  ]);
+  const res = await request(`${UPLOAD}/files?uploadType=multipart&supportsAllDrives=true&fields=id`, {
+    method: 'POST',
+    headers: { 'Content-Type': `multipart/related; boundary=${boundary}` },
+    body,
+  });
+  return res.json();
+}
+
+export async function readBlob(fileId) {
+  assertId(fileId);
+  const res = await request(`${API}/files/${fileId}?alt=media&supportsAllDrives=true`);
+  return res.blob();
+}
+
+export async function trashFile(fileId) {
+  assertId(fileId);
+  await request(`${API}/files/${fileId}?supportsAllDrives=true&fields=id`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json; charset=UTF-8' },
+    body: JSON.stringify({ trashed: true }),
+  });
+}
+
 export async function updateJson(fileId, data) {
   assertId(fileId);
   const res = await request(`${UPLOAD}/files/${fileId}?uploadType=media&supportsAllDrives=true&fields=id,modifiedTime`, {
