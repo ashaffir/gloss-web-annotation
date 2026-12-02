@@ -1,0 +1,15 @@
+/* Injected by the manifest so page CSP and page styles for <mark> can't override highlights. */
+mark.wa-highlight {
+  background: linear-gradient(transparent 40%, var(--wa-fill) 40%, var(--wa-fill) 94%, transparent 94%) !important;
+  color: inherit !important;
+  padding: 0 1px !important;
+  margin: 0 !important;
+  border-radius: 2px !important;
+  cursor: pointer !important;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+mark.wa-highlight:hover {
+  background: var(--wa-fill-strong) !important;
+}

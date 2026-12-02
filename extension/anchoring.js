@@ -86,7 +86,7 @@
     return best;
   }
 
-  function highlight({ start, end }, { id, color }) {
+  function highlight({ start, end }, { id, fill, strong }) {
     const targets = [];
     for (const entry of buildIndex().nodes) {
       if (entry.end <= start || entry.start >= end) continue;
@@ -105,7 +105,8 @@
       const mark = document.createElement('mark');
       mark.className = HIGHLIGHT_CLASS;
       mark.dataset.waId = id;
-      mark.style.cssText = `background:${color};color:inherit;padding:0;margin:0;border-radius:2px;cursor:pointer;`;
+      mark.style.setProperty('--wa-fill', fill);
+      mark.style.setProperty('--wa-fill-strong', strong);
       target.parentNode.replaceChild(mark, target);
       mark.appendChild(target);
       marks.push(mark);

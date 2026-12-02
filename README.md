@@ -1,4 +1,4 @@
-# Gloss (prototype) — v0.4.0
+# Gloss (prototype) — v0.5.0
 
 Gloss is a Chrome extension for highlighting and commenting on web pages together. Annotations are shared through a Google Drive folder, so no server is needed.
 
@@ -99,6 +99,7 @@ To remove a user, unshare the folder (and remove them from Test users).
 
 - Saving a note writes it to **your own file** in the workspace folder — one file per page per user — so users never overwrite each other.
 - When anyone opens a page, the extension finds every user's file for that page in the folder, merges them, and highlights everything, each user in their own color.
+- Highlight colors come from a fixed highlighter palette (yellow, green, pink, orange, mint) drawn as a marker stroke over the lower part of the text, so they don't look like the browser's blue text selection. Each person keeps the same color everywhere; with more than five people some share a color. The author's name is always shown when you click a highlight.
 - Open pages check for new annotations every 30 seconds; the popup's **Refresh** button checks immediately.
 - There are no private notes: everyone with access to the folder sees all annotations.
 
@@ -110,7 +111,10 @@ To remove a user, unshare the folder (and remove them from Test users).
   - **Capture area** — the page dims; drag a rectangle over any part of the page (Esc cancels).
   - The screenshot appears in the note editor; **Remove** discards it. It's uploaded when you click **Save**.
 - Click a highlight to see the notes on it (author, date, screenshot). Click a screenshot to enlarge it. You can delete your own notes; deleting a note also moves its screenshot to the Drive trash.
-- Toolbar popup → **Open my annotations** opens a dashboard listing everything you annotated, grouped by page, with screenshots, search and "Show on page" links that scroll to the highlighted text.
+- Toolbar popup → **Open my annotations** opens your dashboard:
+  - **Left:** every page you annotated, newest first, with its site icon, title, domain, number of notes and screenshots. Search filters this list by quote, note, title or URL.
+  - **Right:** the selected page's notes as compact rows — the quote (two lines), your note (three lines; **Show more** expands long ones), a screenshot thumbnail (click to enlarge), the date and **Show on page**, which opens the page scrolled to the quote.
+  - On narrow windows the panes stack: pick a page, then **All pages** goes back.
 - Other users' annotations appear on page load and are polled every 30s. The popup's **Refresh** button forces an update.
 
 ## Storage
@@ -131,6 +135,7 @@ node --test "tests/*.test.mjs"
 
 - `tests/drive.test.mjs` — sign-in, Drive requests, screenshot upload/trash, file-id validation.
 - `tests/images.test.mjs` — screenshot data validation, crop math, note/screenshot parsing.
+- `tests/palette.test.mjs` — stable per-user colors, no blue/purple colors.
 
 ## Notes / limits
 

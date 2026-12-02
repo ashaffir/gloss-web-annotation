@@ -6,47 +6,88 @@
   <title>My annotations – Gloss</title>
   <link rel="stylesheet" href="theme.css">
   <style>
-    header {
-      position: sticky; top: 0; z-index: 1;
-      background: color-mix(in srgb, var(--paper) 88%, transparent);
-      backdrop-filter: blur(10px);
-      border-bottom: 1px solid var(--line);
-    }
-    .bar { max-width: 780px; margin: 0 auto; padding: 16px 24px; display: flex; align-items: center; gap: 16px; }
+    html, body { height: 100%; }
+    [hidden] { display: none !important; }
+    body { display: flex; flex-direction: column; }
+    header { border-bottom: 1px solid var(--line); flex: none; }
+    .bar { max-width: 1240px; margin: 0 auto; padding: 14px 24px; display: flex; align-items: center; gap: 16px; }
     .bar h1 { font: 600 15px/1 var(--sans); margin: 0; color: var(--graphite); }
     .me { margin-left: auto; display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--graphite); }
-    main { max-width: 780px; margin: 0 auto; padding: 28px 24px 80px; }
-    #filter { margin-bottom: 8px; padding: 12px 16px; font-size: 15px; border-radius: 12px; background: var(--mist); border-color: transparent; }
+
+    main { flex: 1; min-height: 0; width: 100%; max-width: 1240px; margin: 0 auto; display: grid; grid-template-columns: 340px minmax(0, 1fr); }
+    main.blank { display: block; }
+    .list-pane { border-right: 1px solid var(--line); overflow-y: auto; padding: 18px 14px 40px; }
+    .detail-pane { overflow-y: auto; padding: 26px 36px 80px; }
+
+    #filter { padding: 10px 14px; border-radius: 10px; background: var(--mist); border-color: transparent; }
     #filter:focus { background: var(--paper); border-color: var(--line); }
-    #summary { font-size: 13px; color: var(--graphite); margin: 0 4px 32px; }
-    .page { margin-bottom: 44px; }
-    .page-title { font: 600 18px/1.3 var(--sans); margin: 0; }
-    .page-title a { color: var(--ink); text-decoration: none; }
-    .page-title a:hover { color: var(--quill); }
-    .page-url { font-size: 12px; color: var(--graphite); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .notes { list-style: none; margin: 16px 0 0; padding: 0; }
-    .note { padding: 14px 0 14px 18px; border-left: 2px solid var(--line); }
-    .note + .note { margin-top: 4px; }
-    .note:hover { border-left-color: var(--quill); }
-    .note .body { margin-top: 8px; white-space: pre-wrap; max-width: 64ch; }
-    .note .meta { margin-top: 8px; display: flex; gap: 14px; font-size: 12px; color: var(--graphite); }
+    #summary { font-size: 12px; color: var(--graphite); margin: 10px 4px 12px; }
+
+    #pages { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+    .page-item { all: unset; box-sizing: border-box; width: 100%; display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 10px;
+                 padding: 10px 12px; border-radius: 10px; cursor: pointer; }
+    .page-item:hover { background: var(--mist); }
+    .page-item[aria-current="true"] { background: var(--mist); box-shadow: inset 3px 0 0 var(--quill); }
+    .page-item:focus-visible { outline: 2px solid var(--quill); outline-offset: -2px; }
+    .fav { width: 16px; height: 16px; margin-top: 2px; border-radius: 4px; }
+    .fav-letter { display: grid; place-items: center; background: var(--line); color: var(--graphite); font: 600 10px/1 var(--sans); }
+    .pi-title { font-weight: 600; font-size: 14px; line-height: 1.35; color: var(--ink);
+                display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+    .pi-meta { margin-top: 3px; font-size: 12px; color: var(--graphite); display: flex; gap: 10px; align-items: center; min-width: 0; }
+    .pi-domain { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
+    .pi-count { flex: none; display: flex; align-items: center; gap: 4px; }
+    .pi-count svg { width: 13px; height: 13px; }
+
+    .detail-head { display: grid; grid-template-columns: auto 1fr auto; gap: 4px 12px; align-items: start; margin-bottom: 22px; }
+    .detail-head .fav { width: 22px; height: 22px; margin-top: 3px; }
+    .detail-head h2 { font: 600 21px/1.3 var(--sans); margin: 0; }
+    .detail-head .url { grid-column: 2; font-size: 12px; color: var(--graphite); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .open-page { grid-row: 1; grid-column: 3; text-decoration: none; font: 500 13px/1 var(--sans); padding: 9px 14px;
+                 border-radius: 999px; border: 1px solid var(--line); color: var(--ink); white-space: nowrap; }
+    .open-page:hover { border-color: var(--graphite); }
+    .back { display: none; }
+
+    .notes { list-style: none; margin: 0; padding: 0; }
+    .note { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 16px; padding: 14px 0; border-top: 1px solid var(--line); }
+    .note:first-child { border-top: none; padding-top: 0; }
+    .note-main { min-width: 0; }
+    .note .quote { font-size: 15px; }
+    .clamp-2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+    .clamp-3 { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+    .note.expanded .clamp-2, .note.expanded .clamp-3 { -webkit-line-clamp: unset; display: block; }
+    .note.clampable .note-main { cursor: pointer; }
+    .note .body { margin-top: 6px; white-space: pre-wrap; max-width: 68ch; }
+    .note .meta { margin-top: 8px; display: flex; gap: 14px; font-size: 12px; color: var(--graphite); align-items: center; }
     .note .meta a { color: var(--quill); text-decoration: none; font-weight: 500; }
     .note .meta a:hover { text-decoration: underline; }
-    .note .shot { display: block; margin-top: 10px; padding: 0; border: 1px solid var(--line); border-radius: 10px;
-                  overflow: hidden; background: var(--mist); cursor: zoom-in; max-width: 420px; }
-    .note .shot:hover { border-color: var(--graphite); }
-    .note .shot img { display: block; width: 100%; max-height: 220px; object-fit: cover; object-position: top left; min-height: 60px; }
-    .shot-missing { margin-top: 8px; font-size: 12px; color: var(--graphite); }
+    .more { all: unset; cursor: pointer; font-size: 12px; color: var(--graphite); }
+    .more:hover { color: var(--ink); }
+    .more:focus-visible { outline: 2px solid var(--quill); outline-offset: 2px; }
+    .shot { all: unset; cursor: zoom-in; width: 120px; height: 80px; border-radius: 8px; overflow: hidden;
+            border: 1px solid var(--line); background: var(--mist); }
+    .shot:hover { border-color: var(--graphite); }
+    .shot:focus-visible { outline: 2px solid var(--quill); outline-offset: 2px; }
+    .shot img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top left; }
+    .shot-missing { width: 120px; font-size: 12px; color: var(--graphite); }
+
     #lightbox { border: none; padding: 0; background: transparent; max-width: 94vw; max-height: 94vh; cursor: zoom-out; }
     #lightbox::backdrop { background: rgba(15,17,28,.8); }
     #lightbox img { display: block; max-width: 94vw; max-height: 94vh; border-radius: 10px; }
-    .empty { padding: 48px 0; text-align: center; color: var(--graphite); }
+
+    .empty { padding: 56px 16px; text-align: center; color: var(--graphite); }
     .empty p { margin: 6px 0; }
     .empty .big { font: italic 20px/1.4 var(--serif); color: var(--ink); }
-    @media (max-width: 560px) {
+
+    @media (max-width: 760px) {
       .bar { padding: 12px 16px; }
       .me span { display: none; }
-      main { padding: 20px 16px 60px; }
+      main { grid-template-columns: minmax(0, 1fr); }
+      .list-pane { border-right: none; }
+      .detail-pane { display: none; padding: 16px 16px 60px; }
+      main.show-detail .list-pane { display: none; }
+      main.show-detail .detail-pane { display: block; }
+      .back { display: inline-block; margin-bottom: 14px; }
+      .shot, .shot-missing { width: 88px; height: 60px; }
     }
   </style>
 </head>
@@ -58,10 +99,13 @@
       <div class="me"><span id="user-email"></span><div id="avatar" class="avatar" hidden></div></div>
     </div>
   </header>
-  <main>
-    <input id="filter" type="search" placeholder="Search your highlights, notes and pages" aria-label="Search">
-    <div id="summary">Loading your notes…</div>
-    <div id="pages"></div>
+  <main id="main">
+    <nav class="list-pane" aria-label="Annotated pages">
+      <input id="filter" type="search" placeholder="Search highlights, notes and pages" aria-label="Search">
+      <div id="summary">Loading your notes…</div>
+      <ul id="pages"></ul>
+    </nav>
+    <section class="detail-pane" id="detail" aria-live="polite"></section>
   </main>
   <dialog id="lightbox" aria-label="Screenshot"><img id="lightbox-img" alt="Screenshot"></dialog>
   <script src="dashboard.js" type="module"></script>

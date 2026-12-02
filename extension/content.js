@@ -29,16 +29,7 @@
     return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
   }
 
-  // Must stay in sync with userHue() in color.js so a user's avatar matches their highlights.
-  function userHue(email = '') {
-    let h = 0;
-    for (const ch of email) h = (h * 31 + ch.charCodeAt(0)) % 360;
-    return h;
-  }
-
-  function highlightColor(email) {
-    return `hsla(${userHue(email)}, 100%, 60%, 0.38)`;
-  }
+  const colorFor = (email) => globalThis.GlossPalette.colorFor(email);
 
   // Keep in sync with noteText()/screenshotFileIds() in images.js (content scripts can't import modules).
   function bodiesOf(a) {
@@ -294,6 +285,7 @@
     setShot(null);
     const exact = pendingSelectors[0].exact.replace(/\s+/g, ' ').trim();
     editorQuote.textContent = exact.length > 160 ? `${exact.slice(0, 160)}…` : exact;
+    editor.style.setProperty('--marker', colorFor(state.user?.email).swatch);
     textarea.value = '';
     setHint(SAVE_HINT);
     saveButton.disabled = false;
@@ -498,7 +490,7 @@
         const mine = state.user && a.creator?.email === state.user.email;
         const who = mine ? 'You' : a.creator?.name || a.creator?.email || 'Someone';
         const avatar = el('div', { className: 'avatar', textContent: who.charAt(0).toUpperCase() });
-        avatar.style.background = `hsl(${userHue(a.creator?.email)} 95% 72%)`;
+        avatar.style.background = colorFor(a.creator?.email).swatch;
         const note = noteText(a);
         const fileId = screenshotFileId(a);
         return el(
@@ -566,7 +558,8 @@
         const a = state.annotations.get(id);
         const pos = A.anchor(a?.target?.selector || []);
         if (!pos) continue;
-        if (A.highlight(pos, { id, color: highlightColor(a.creator?.email) }).length) state.orphans.delete(id);
+        const { fill, strong } = colorFor(a.creator?.email);
+        if (A.highlight(pos, { id, fill, strong }).length) state.orphans.delete(id);
       }
     } finally {
       observe();
