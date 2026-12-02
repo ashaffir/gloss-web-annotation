@@ -249,8 +249,22 @@
     return new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
   }
 
+  let highlightsHidden = false;
+
+  function setHighlightsHidden(value) {
+    highlightsHidden = !!value;
+    document.documentElement.toggleAttribute('data-gloss-hidden', highlightsHidden);
+    if (highlightsHidden) close(addPanel, card);
+  }
+
+  chrome.storage.local.get('highlightsHidden').then(({ highlightsHidden }) => setHighlightsHidden(highlightsHidden));
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === 'local' && 'highlightsHidden' in changes) setHighlightsHidden(changes.highlightsHidden.newValue);
+  });
+
   document.addEventListener('mouseup', (event) => {
     if (insideUi(event)) return;
+    if (highlightsHidden) return close(addPanel);
     setTimeout(() => {
       const sel = window.getSelection();
       if (!sel || sel.isCollapsed || !sel.rangeCount || !state.urlHash) return close(addPanel);
@@ -537,7 +551,7 @@
   document.addEventListener('click', (event) => {
     if (insideUi(event)) return;
     const mark = event.target.closest?.(`mark.${A.HIGHLIGHT_CLASS}`);
-    if (!mark || !window.getSelection().isCollapsed) return;
+    if (!mark || highlightsHidden || !window.getSelection().isCollapsed) return;
     const ids = [];
     for (let el = mark; el; el = el.parentElement?.closest(`mark.${A.HIGHLIGHT_CLASS}`)) {
       if (!ids.includes(el.dataset.waId)) ids.push(el.dataset.waId);

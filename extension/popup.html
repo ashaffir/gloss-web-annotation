@@ -19,6 +19,18 @@
     #page strong { font-weight: 600; }
     #orphans { margin: 10px 0 0; padding: 0; list-style: none; display: grid; gap: 6px; }
     #orphans li { font: italic 13px/1.45 var(--serif); color: var(--graphite); padding-left: 10px; border-left: 2px solid var(--line); }
+    .toggle { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .toggle label { font-weight: 600; cursor: pointer; }
+    .toggle .muted { font-size: 12px; margin-top: 2px; }
+    .switch { appearance: none; flex: none; width: 38px; height: 22px; padding: 0; margin: 0; border: none; border-radius: 999px;
+              background: var(--line); position: relative; cursor: pointer; }
+    .switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%;
+                     background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.25); }
+    .switch.ready { transition: background .15s; }
+    .switch.ready::after { transition: transform .15s; }
+    .switch:checked { background: var(--quill); }
+    .switch:checked::after { transform: translateX(16px); }
+    @media (prefers-reduced-motion: reduce) { .switch.ready, .switch.ready::after { transition: none; } }
     .actions { display: flex; gap: 8px; padding: 14px 18px 18px; border-top: 1px solid var(--line); }
     .actions .primary { flex: 1; }
   </style>
@@ -38,6 +50,14 @@
       </div>
       <button id="signin" class="primary" hidden>Sign in with Google</button>
     </div>
+  </section>
+
+  <section class="toggle">
+    <div>
+      <label for="show-highlights">Show highlights on pages</label>
+      <div id="shortcut" class="muted"></div>
+    </div>
+    <input id="show-highlights" class="switch" type="checkbox" role="switch">
   </section>
 
   <section>

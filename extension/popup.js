@@ -59,6 +59,8 @@ async function renderPage() {
     page.className = 'error';
     return (page.textContent = status.error);
   }
+  const { highlightsHidden } = await chrome.storage.local.get('highlightsHidden');
+  if (highlightsHidden) return (page.textContent = `Highlights are hidden${status.total ? ` (${plural(status.total, 'note')} on this page)` : ''}.`);
   if (!status.total) return (page.textContent = 'No notes yet. Select text on the page to add one.');
 
   page.className = '';
@@ -74,6 +76,19 @@ async function renderPage() {
     }
   }
 }
+
+async function renderToggle() {
+  const { highlightsHidden } = await chrome.storage.local.get('highlightsHidden');
+  $('show-highlights').checked = !highlightsHidden;
+  requestAnimationFrame(() => $('show-highlights').classList.add('ready'));
+  const [command] = (await chrome.commands.getAll()).filter((c) => c.name === 'toggle-highlights');
+  $('shortcut').textContent = command?.shortcut ? `Shortcut: ${command.shortcut}` : 'Set a shortcut in chrome://extensions/shortcuts';
+}
+
+$('show-highlights').addEventListener('change', async (event) => {
+  await chrome.storage.local.set({ highlightsHidden: !event.target.checked });
+  await renderPage();
+});
 
 $('signin').addEventListener('click', async () => {
   const res = await send({ type: 'signin' });
@@ -113,5 +128,6 @@ $('refresh').addEventListener('click', async () => {
 });
 
 renderAccount();
+renderToggle();
 renderFolder();
 renderPage();

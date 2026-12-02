@@ -1,4 +1,4 @@
-# Gloss (prototype) — v0.5.0
+# Gloss (prototype) — v0.6.0
 
 Gloss is a Chrome extension for highlighting and commenting on web pages together. Annotations are shared through a Google Drive folder, so no server is needed.
 
@@ -111,6 +111,7 @@ To remove a user, unshare the folder (and remove them from Test users).
   - **Capture area** — the page dims; drag a rectangle over any part of the page (Esc cancels).
   - The screenshot appears in the note editor; **Remove** discards it. It's uploaded when you click **Save**.
 - Click a highlight to see the notes on it (author, date, screenshot). Click a screenshot to enlarge it. You can delete your own notes; deleting a note also moves its screenshot to the Drive trash.
+- Hide all highlights without signing out: switch off **Show highlights on pages** in the toolbar popup, or press **Alt+Shift+H** (change it in `chrome://extensions/shortcuts`). Pages then look as if Gloss weren't installed, the Annotate button doesn't appear, and the toolbar icon shows an **OFF** badge. The setting applies to all tabs and is remembered.
 - Toolbar popup → **Open my annotations** opens your dashboard:
   - **Left:** every page you annotated, newest first, with its site icon, title, domain, number of notes and screenshots. Search filters this list by quote, note, title or URL.
   - **Right:** the selected page's notes as compact rows — the quote (two lines), your note (three lines; **Show more** expands long ones), a screenshot thumbnail (click to enlarge), the date and **Show on page**, which opens the page scrolled to the quote.

@@ -13,3 +13,12 @@ mark.wa-highlight {
 mark.wa-highlight:hover {
   background: var(--wa-fill-strong) !important;
 }
+
+/* Highlights toggled off: the page renders as if Gloss weren't there. */
+html[data-gloss-hidden] mark.wa-highlight,
+html[data-gloss-hidden] mark.wa-highlight:hover {
+  background: none !important;
+  padding: 0 !important;
+  border-radius: 0 !important;
+  cursor: inherit !important;
+}

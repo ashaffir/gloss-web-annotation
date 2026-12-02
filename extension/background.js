@@ -23,6 +23,26 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   return true;
 });
 
+const TOGGLE_COMMAND = 'toggle-highlights';
+
+async function updateBadge(hidden) {
+  await chrome.action.setBadgeBackgroundColor({ color: '#646a80' });
+  await chrome.action.setBadgeText({ text: hidden ? 'OFF' : '' });
+}
+
+chrome.storage.local.get('highlightsHidden').then(({ highlightsHidden }) => updateBadge(highlightsHidden));
+
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === 'local' && 'highlightsHidden' in changes) updateBadge(changes.highlightsHidden.newValue);
+});
+
+chrome.commands.onCommand.addListener(async (command) => {
+  if (command !== TOGGLE_COMMAND) return;
+  const { highlightsHidden } = await chrome.storage.local.get('highlightsHidden');
+  await chrome.storage.local.set({ highlightsHidden: !highlightsHidden });
+  console.log(highlightsHidden ? '🟢 [gloss] highlights shown' : '⚪ [gloss] highlights hidden');
+});
+
 function codedError(message, code) {
   const err = new Error(message);
   err.code = code;
