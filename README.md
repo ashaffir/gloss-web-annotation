@@ -6,8 +6,9 @@ Gloss is a Chrome extension for highlighting and commenting on web pages togethe
 
 - Google Cloud project: [Gloss](https://console.cloud.google.com/auth/clients?project=thematic-nature-516506-m0) (`thematic-nature-516506-m0`).
 - Google Drive API is enabled, and the Web application OAuth client "Gloss Browser Sign-in" is configured in `extension/manifest.json` with redirect URI `https://hddbjjpbllaodagicelkgffdehjnpfcj.chromiumapp.org/`.
-- OAuth audience is External / Testing. Initial test user: `alfred.shaffir@gmail.com`.
-- To allow additional users, add their Google accounts under Google Auth Platform → Audience → Test users and share the workspace folder with them.
+- The project belongs to a personal Google account (no Google Workspace), so the OAuth audience is **External / Testing**; Internal isn't available. Initial test user: `alfred.shaffir@gmail.com`.
+- To allow an additional user, add their Google account on the [Audience page](https://console.cloud.google.com/auth/audience?project=thematic-nature-516506-m0) → **Test users** → **+ Add users** → **Save** (max 100), then invite them from Gloss (see [Adding users to the workspace](#adding-users-to-the-workspace)).
+- Instructions for the agent that manages the Google side (project facts, test users, sign-in errors): [`AGENTS.md`](AGENTS.md).
 
 ## Setup
 
@@ -30,11 +31,11 @@ The extension ID is fixed by `key` in `manifest.json`: `hddbjjpbllaodagicelkgffd
 3. **Google Auth Platform** (OAuth consent screen) → **Get started**:
    - **App name** and **support email**.
    - **Audience**:
-     - **Internal** — only for Google Workspace; every user in your domain can sign in, no test-user list.
-     - **External** — any Google account; the app stays in **Testing** mode and only listed test users can sign in.
+     - **Internal** — every user in your domain can sign in, no test-user list. Only available if the project belongs to a Google Workspace organization; personal Gmail accounts can't choose it.
+     - **External** — any Google account; the app stays in **Testing** mode and only listed test users can sign in. (This project uses External.)
    - Contact email → **Create**.
 4. **Data Access** → **Add or remove scopes** → add `https://www.googleapis.com/auth/drive` → **Update** → **Save**.
-5. External only: **Audience → Test users → Add users** → add each annotator's Google email (max 100).
+5. External only: **Audience** (left sidebar of Google Auth Platform) → scroll to **Test users** → **+ Add users** → add each annotator's Google email → **Save** (max 100).
 6. **Clients → Create client**:
    - **Application type:** Web application
    - **Authorized redirect URI:** `https://hddbjjpbllaodagicelkgffdehjnpfcj.chromiumapp.org/`
@@ -46,7 +47,7 @@ External/Testing caveats: users see a "Google hasn't verified this app" warning 
 
 ### 3. Create the workspace
 
-A workspace is one Google Drive folder. Create a folder (in My Drive or a Shared Drive) — this is where all annotation files are stored.
+A workspace is one Google Drive folder. Create a folder (in My Drive or a Shared Drive) — this is where all annotation files are stored. Then, in Gloss, paste its link → **Connect**. Connecting tags the folder as a Gloss workspace so invited teammates see it under **Workspaces shared with you**.
 
 ### 4. Each user
 
@@ -74,14 +75,14 @@ Downsides: no auto-updates (re-share the files; users click reload on `chrome://
 2. Zip `extension/` and upload it in the Developer Dashboard.
 3. Choose visibility:
    - **Unlisted** — only people with the link can find it; anyone with the link can install it.
-   - **Private** — only accounts in your Google Workspace domain can install it.
+   - **Private** — only accounts in your Google Workspace domain can install it (needs Google Workspace; with a personal account use Unlisted).
 4. After Google's review (usually a few days), send the store link. Users click **Add to Chrome**; updates install automatically.
 
 The store may assign a different extension ID than `hddbjjpbllaodagicelkgffdehjnpfcj`. If it does, update the OAuth client's **Authorized redirect URI** to `https://<store-extension-id>.chromiumapp.org/`.
 
 ### Option 3 — Force-install via Google Workspace admin
 
-With Workspace and managed Chrome, an admin can push the Web Store version to everyone: **Admin console → Devices → Chrome → Apps & extensions → Users & browsers** → add it by ID and set it to **Force install**. No action needed from users.
+Requires Google Workspace (not available with a personal account). With Workspace and managed Chrome, an admin can push the Web Store version to everyone: **Admin console → Devices → Chrome → Apps & extensions → Users & browsers** → add it by ID and set it to **Force install**. No action needed from users.
 
 Start with option 1 for a few people; move to option 2 once the team relies on it.
 
@@ -90,7 +91,7 @@ After installing, each person follows "Each user" (Setup step 4) and needs the w
 ## Adding users to the workspace
 
 1. **Invite from Gloss:** toolbar popup → **Invite people** → enter email addresses (comma-separated, up to 20) → **Send invites**. Gloss shares the workspace folder with them as **Editor**, and Google emails each person a sharing notice with setup steps. Optionally add a link where they can get Gloss (e.g. the Web Store page or a shared zip); it's remembered for next time. You need permission to share the folder (its owner, or an editor if the owner allows editors to share).
-2. **Google Cloud (External / Testing apps only):** the admin adds their Google account under **Google Auth Platform → Audience → Test users**. Gloss can't do this step — Google has no API for it. Internal (Workspace) apps skip it.
+2. **Google Cloud (External / Testing apps only):** the project owner adds their Google account on the [Audience page](https://console.cloud.google.com/auth/audience?project=thematic-nature-516506-m0) → **Test users** → **+ Add users** → **Save**. Gloss can't do this step — Google has no API for it. Internal (Workspace) apps skip it.
 3. **The new user:** installs Gloss, signs in, and clicks **Join** next to the workspace under **Workspaces shared with you**.
 
 Gloss recognizes a workspace folder by a `glossWorkspace` Drive property it sets when someone with edit access connects to the folder or sends invites. You can still share the folder manually in Drive; it shows up under **Workspaces shared with you** once it's tagged.
