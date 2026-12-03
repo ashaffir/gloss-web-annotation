@@ -119,6 +119,26 @@ export async function getFolder(folderId) {
   return folder;
 }
 
+export async function findPrivateFolder(workspaceId) {
+  assertId(workspaceId);
+  const params = new URLSearchParams({
+    q: `mimeType = 'application/vnd.google-apps.folder' and trashed = false and 'me' in owners and properties has { key='glossPrivateWorkspace' and value='${workspaceId}' }`,
+    fields: 'files(id,shared)', pageSize: '100',
+  });
+  const res = await request(`${API}/files?${params}`);
+  return (await res.json()).files?.find((file) => !file.shared) || null;
+}
+
+export async function createPrivateFolder(workspaceId) {
+  assertId(workspaceId);
+  const res = await request(`${API}/files?fields=id`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json; charset=UTF-8' },
+    body: JSON.stringify({ name: 'Gloss private notes', mimeType: 'application/vnd.google-apps.folder',
+      parents: ['root'], properties: { glossPrivateWorkspace: workspaceId } }),
+  });
+  return res.json();
+}
+
 const WORKSPACE_QUERY =
   "mimeType = 'application/vnd.google-apps.folder' and trashed = false and properties has { key='glossWorkspace' and value='1' }";
 
@@ -160,9 +180,9 @@ export async function shareFolder(folderId, emailAddress, emailMessage) {
   return res.json();
 }
 
-export async function listAnnotationFiles(folderId, props) {
+export async function listAnnotationFiles(folderId, props = {}) {
   assertId(folderId);
-  const clauses = [`'${folderId}' in parents`, 'trashed = false'];
+  const clauses = [`'${folderId}' in parents`, 'trashed = false', "mimeType = 'application/json'"];
   for (const [key, value] of Object.entries(props)) {
     const safe = String(value).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
     clauses.push(`properties has { key='${key}' and value='${safe}' }`);

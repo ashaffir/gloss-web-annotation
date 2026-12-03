@@ -1,11 +1,11 @@
 import * as drive from './drive.js';
+import { AnnotationStore } from './annotation-store.js';
 import {
   CAPTURE_MAX_BYTES,
   blobToDataUrl,
   cropBox,
   dataUrlToBlob,
   imageBody,
-  screenshotFileIds,
 } from './images.js';
 import { MAX_INVITES, inviteMessage, parseEmails, sharedByLabel, validateInstallUrl } from './workspace.js';
 
@@ -73,10 +73,14 @@ async function handle(msg, sender) {
       return load(msg.urlHash);
     case 'my-annotations':
       return myAnnotations();
+    case 'workspace-annotations':
+      return workspaceAnnotations();
     case 'add':
-      return serialized(msg.urlHash, () => addAnnotation(msg));
+      return serialized('annotations', () => addAnnotation(msg));
     case 'delete':
-      return serialized(msg.urlHash, () => deleteAnnotation(msg));
+      return serialized('annotations', () => deleteAnnotation(msg));
+    case 'set-sharing':
+      return serialized('annotations', () => setSharing(msg));
     case 'capture':
       return capture(msg, sender);
     case 'screenshot':
@@ -179,11 +183,9 @@ async function readCached(file) {
 }
 
 async function load(urlHash) {
-  const [folder, user] = await Promise.all([folderId(), me()]);
-  const files = await drive.listAnnotationFiles(folder, { urlHash });
-  const contents = await Promise.all(files.map(readCached));
-  const annotations = contents.flatMap((c) => (Array.isArray(c?.annotations) ? c.annotations : []));
-  return { user, annotations };
+  const store = await annotationStore();
+  const pages = await store.visiblePages({ urlHash });
+  return { user: store.user, annotations: pages.flatMap((page) => page.annotations) };
 }
 
 function serialized(key, fn) {
@@ -196,45 +198,38 @@ function serialized(key, fn) {
 }
 
 async function myAnnotations() {
-  const [folder, user] = await Promise.all([folderId(), me()]);
-  const files = await drive.listAnnotationFiles(folder, { userEmail: user.email });
-  const contents = await Promise.all(files.map(readCached));
-  const pages = contents
-    .filter((c) => c?.url && Array.isArray(c.annotations) && c.annotations.length)
-    .map((c) => ({ url: c.url, title: c.title || '', annotations: c.annotations }));
-  return { user, pages };
+  const store = await annotationStore();
+  return { user: store.user, pages: await store.visiblePages({ userEmail: store.user.email }) };
 }
 
-async function mutate({ urlHash, url, title }, change) {
+async function workspaceAnnotations() {
+  const [store, { folderName }] = await Promise.all([annotationStore(), chrome.storage.sync.get('folderName')]);
+  return { user: store.user, workspace: { id: store.workspace, name: folderName || 'Workspace' }, pages: await store.visiblePages() };
+}
+
+async function annotationStore() {
   const [folder, user] = await Promise.all([folderId(), me()]);
-  const [file] = await drive.listAnnotationFiles(folder, { urlHash, userEmail: user.email });
-  const current = file ? await drive.readJson(file.id) : null;
-  const data = {
-    version: 1,
-    url,
-    title: title || current?.title || '',
-    urlHash,
-    user,
-    annotations: change(current?.annotations || []),
-  };
-  const saved = file
-    ? await drive.updateJson(file.id, data)
-    : await drive.createJson(folder, `${urlHash}__${user.email}.json`, { urlHash, userEmail: user.email }, data);
-  fileCache.set(saved.id, { modifiedTime: saved.modifiedTime, data });
-  console.log('🟢 [gloss] saved', data.annotations.length, 'annotations for', url);
-  return { ok: true };
+  return new AnnotationStore(drive, folder, user, { read: readCached, changed: (file) => fileCache.delete(file.id) });
+}
+
+async function setSharing(msg) {
+  const store = await annotationStore();
+  if (msg.workspaceId !== store.workspace) throw codedError('The workspace changed. Refresh before sharing.', 'workspace-changed');
+  const annotation = await store.setShared(msg, msg.id, msg.shared);
+  return { ok: true, annotation };
 }
 
 async function addAnnotation(msg) {
+  const store = await annotationStore();
   let annotation = msg.annotation;
+  const uuid = ANNOTATION_ID.exec(annotation?.id || '')?.[1];
+  if (!uuid) throw codedError('Invalid annotation id', 'bad-request');
   let screenshotId = null;
   if (msg.screenshot) {
-    const uuid = ANNOTATION_ID.exec(annotation?.id || '')?.[1];
-    if (!uuid) throw codedError('Invalid annotation id', 'bad-request');
     const blob = dataUrlToBlob(msg.screenshot);
     if (blob.type !== 'image/jpeg') throw codedError('Screenshots must be JPEG', 'bad-request');
     const bitmap = await createImageBitmap(blob);
-    const folder = await folderId();
+    const folder = await store.privateFolder(true);
     const file = await drive.createBinary(folder, `screenshot__${uuid}.jpg`, { glossKind: 'screenshot', annotationId: annotation.id }, blob);
     screenshotId = file.id;
     annotation = { ...annotation, body: [annotation.body, imageBody(file.id, bitmap.width, bitmap.height)] };
@@ -242,7 +237,7 @@ async function addAnnotation(msg) {
     console.log('📸 [gloss] screenshot uploaded', file.id);
   }
   try {
-    await mutate(msg, (list) => [...list, annotation]);
+    annotation = await store.add(msg, annotation);
   } catch (err) {
     if (screenshotId) await drive.trashFile(screenshotId).catch(() => {});
     throw err;
@@ -251,16 +246,9 @@ async function addAnnotation(msg) {
 }
 
 async function deleteAnnotation(msg) {
-  let removed = [];
-  const result = await mutate(msg, (list) => {
-    removed = list.filter((a) => a.id === msg.id);
-    return list.filter((a) => a.id !== msg.id);
-  });
-  for (const fileId of removed.flatMap(screenshotFileIds)) {
-    imageCache.delete(fileId);
-    await drive.trashFile(fileId).catch((err) => console.warn('🟠 [gloss] screenshot not removed:', fileId, err.message));
-  }
-  return result;
+  const store = await annotationStore();
+  await store.remove(msg, msg.id);
+  return { ok: true };
 }
 
 async function capture(msg, sender) {

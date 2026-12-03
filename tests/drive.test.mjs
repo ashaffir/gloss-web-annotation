@@ -211,6 +211,40 @@ test('a failed Drive call reports its HTTP status', async () => {
   await assert.rejects(drive.shareFolder('folder_1', 'x@acme.com', 'm'), { status: 403, code: 'drive' });
 });
 
+test('workspace annotation listing includes all authors and paginates without loading screenshot files', async () => {
+  const { drive, requests } = await signedIn();
+  globalThis.fetch = async (url, options) => {
+    requests.push({ url, options });
+    return requests.length === 1
+      ? Response.json({ files: [{ id: 'own' }], nextPageToken: 'next' })
+      : Response.json({ files: [{ id: 'teammate' }] });
+  };
+  assert.deepEqual(await drive.listAnnotationFiles('workspace_1'), [{ id: 'own' }, { id: 'teammate' }]);
+  const query = new URL(requests[0].url).searchParams.get('q');
+  assert.match(query, /'workspace_1' in parents/);
+  assert.match(query, /mimeType = 'application\/json'/);
+  assert.doesNotMatch(query, /userEmail/);
+  assert.equal(new URL(requests[1].url).searchParams.get('pageToken'), 'next');
+});
+
+test('private annotation folders are owned by the user, unshared, and created outside the workspace', async () => {
+  const { drive, requests } = await signedIn();
+  globalThis.fetch = async (url, options) => {
+    requests.push({ url, options });
+    return options.method === 'POST' ? Response.json({ id: 'new_private' })
+      : Response.json({ files: [{ id: 'already_shared', shared: true }, { id: 'private', shared: false }] });
+  };
+  assert.deepEqual(await drive.findPrivateFolder('workspace_1'), { id: 'private', shared: false });
+  const query = new URL(requests[0].url).searchParams.get('q');
+  assert.match(query, /'me' in owners/);
+  assert.match(query, /glossPrivateWorkspace/);
+  await drive.createPrivateFolder('workspace_1');
+  const data = JSON.parse(requests[1].options.body);
+  assert.deepEqual(data.parents, ['root']);
+  assert.deepEqual(data.properties, { glossPrivateWorkspace: 'workspace_1' });
+  assert.equal(data.mimeType, 'application/vnd.google-apps.folder');
+});
+
 for (const badId of ['../x', "f' or 'y"]) {
   test(`workspace calls reject invalid folder id ${JSON.stringify(badId)}`, async () => {
     const { drive, requests } = await signedIn();

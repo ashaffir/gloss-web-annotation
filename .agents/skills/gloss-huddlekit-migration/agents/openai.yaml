@@ -1,0 +1,3 @@
+interface:
+  display_name: "Huddlekit to Gloss"
+  short_description: "Migrate Huddlekit feedback into Gloss with authorship"

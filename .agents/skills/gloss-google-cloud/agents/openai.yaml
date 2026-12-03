@@ -1,0 +1,4 @@
+interface:
+  display_name: "Gloss Google Cloud"
+  short_description: "Manage Gloss Google access and sign-in"
+  default_prompt: "Use $gloss-google-cloud to handle my requested Gloss Google Cloud, test-user, or sign-in task."

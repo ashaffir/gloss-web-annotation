@@ -189,7 +189,7 @@
       <div class="row">
         <span class="hint"></span>
         <button data-act="cancel">Cancel</button>
-        <button class="primary" data-act="save">Save</button>
+        <button class="primary" data-act="save">Save privately</button>
       </div>
     </div>
     <div id="card" class="panel" role="dialog" aria-label="Notes"></div>
@@ -206,7 +206,7 @@
   const hint = editor.querySelector('.hint');
   const saveButton = editor.querySelector('[data-act="save"]');
   const isMac = /Mac/.test(navigator.platform);
-  const SAVE_HINT = isMac ? '⌘↵ to save' : 'Ctrl+Enter to save';
+  const SAVE_HINT = isMac ? 'Private · ⌘↵ to save' : 'Private · Ctrl+Enter to save';
   const shotBox = editor.querySelector('.shot');
   const shotCanvas = shotBox.querySelector('canvas');
   const tools = editor.querySelector('.tools');

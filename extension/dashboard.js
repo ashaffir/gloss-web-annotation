@@ -1,16 +1,17 @@
 import { paintAvatar } from './color.js';
 import { noteText, screenshotFileIds } from './images.js';
+import { authorOf, authorsFor, filterAnnotationPages, quoteOf } from './annotation-index.js';
 
 const $ = (id) => document.getElementById(id);
 let pages = [];
 let selectedUrl = null;
+let currentUser = null;
+let workspaceId = null;
+let loadError = null;
+let loadRun = 0;
 
 const CAMERA_ICON =
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>';
-
-function quoteOf(annotation) {
-  return annotation.target?.selector?.find((s) => s.type === 'TextQuoteSelector')?.exact || '';
-}
 
 function encodeFragmentPart(text) {
   return encodeURIComponent(text).replace(/-/g, '%2D');
@@ -25,10 +26,6 @@ export function deepLink(url, quote) {
       ? `${encodeFragmentPart(words.slice(0, 4).join(' '))},${encodeFragmentPart(words.slice(-4).join(' '))}`
       : encodeFragmentPart(words.join(' '));
   return `${url.split('#')[0]}#:~:text=${directive}`;
-}
-
-function latest(page) {
-  return page.annotations.reduce((max, a) => (a.created > max ? a.created : max), '');
 }
 
 function hostOf(url) {
@@ -106,6 +103,17 @@ function noteItem(page, a) {
   const quote = quoteOf(a);
   const note = noteText(a);
   const [fileId] = screenshotFileIds(a);
+  const author = authorOf(a);
+  const mine = currentUser && author.email === currentUser.email.toLowerCase();
+  const shared = a.shared !== false;
+  const visibility = el('span', { className: 'visibility', textContent: shared ? 'Shared' : 'Private' });
+  const shareButton = mine && el('button', {
+    type: 'button', className: 'share-action', textContent: shared ? 'Make private' : 'Share with workspace',
+    title: shared ? 'Remove this note from the workspace’s current shared annotations' : 'Let everyone in this workspace read this note and its screenshot',
+  });
+  const shareError = el('div', { className: 'share-error', role: 'status', hidden: true });
+  const avatar = el('span', { className: 'avatar', ariaHidden: 'true' });
+  paintAvatar(avatar, author);
   const more = el('button', { className: 'more', type: 'button', textContent: 'Show more', hidden: true });
   const item = el(
     'li',
@@ -113,18 +121,47 @@ function noteItem(page, a) {
     el(
       'div',
       { className: 'note-main' },
+      el('div', { className: 'note-author', title: author.email || author.name }, avatar, el('span', { textContent: author.name })),
       quote && el('p', { className: 'quote clamp-2', title: quote }, el('mark', { textContent: quote })),
       note && el('div', { className: 'body clamp-3', textContent: note }),
       el(
         'div',
         { className: 'meta' },
         el('time', { dateTime: a.created || '', textContent: prettyDate(a.created), title: a.created ? new Date(a.created).toLocaleString() : '' }),
-        el('a', { href: deepLink(page.url, quote), target: '_blank', rel: 'noopener noreferrer', textContent: 'Show on page' }),
+        el('a', { href: deepLink(page.url, quote), target: '_blank', rel: 'noopener noreferrer', textContent: quote ? 'Show on page' : 'Open page' }),
         more,
+        visibility,
+        shareButton,
       ),
+      shareError,
     ),
     fileId ? thumbnail(fileId) : el('span'),
   );
+  item.dataset.annotationId = a.id;
+  item.dataset.shared = String(shared);
+  if (shareButton) shareButton.addEventListener('click', async () => {
+    const requestWorkspace = workspaceId;
+    shareButton.disabled = true;
+    shareButton.textContent = shared ? 'Making private…' : 'Sharing…';
+    shareError.hidden = true;
+    try {
+      const urlHash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(page.url)))]
+        .map((byte) => byte.toString(16).padStart(2, '0')).join('');
+      const res = await chrome.runtime.sendMessage({ type: 'set-sharing', workspaceId: requestWorkspace, id: a.id, shared: !shared,
+        url: page.url, title: page.title, urlHash });
+      if (!res || res.error) throw new Error(res?.error || 'Sharing could not be updated.');
+      if (workspaceId !== requestWorkspace) return;
+      for (const currentPage of pages) {
+        if (currentPage.url === page.url) currentPage.annotations = currentPage.annotations.map((annotation) => annotation.id === a.id ? res.annotation : annotation);
+      }
+      render();
+    } catch (err) {
+      shareError.textContent = err.message;
+      shareError.hidden = false;
+      shareButton.disabled = false;
+      shareButton.textContent = shared ? 'Make private' : 'Share with workspace';
+    }
+  });
   const toggle = () => {
     item.classList.toggle('expanded');
     more.textContent = item.classList.contains('expanded') ? 'Show less' : 'Show more';
@@ -171,7 +208,7 @@ function pageItem({ page, items }) {
       el(
         'div',
         { className: 'pi-meta' },
-        el('span', { className: 'pi-domain', textContent: hostOf(page.url) }),
+        el('span', { className: 'pi-domain', textContent: prettyUrl(page.url) }),
         el('span', { className: 'pi-count', textContent: plural(items.length, 'note') }),
         shotCount,
       ),
@@ -213,61 +250,105 @@ function renderDetail(entry) {
 }
 
 function render() {
-  const term = $('filter').value.trim().toLowerCase();
-  const matches = (page, a) =>
-    !term || [page.title, page.url, quoteOf(a), noteText(a)].some((v) => (v || '').toLowerCase().includes(term));
+  const term = $('filter').value.trim();
+  const author = $('author-filter').value;
   const total = pages.reduce((n, p) => n + p.annotations.length, 0);
 
-  if (!total) {
-    $('main').className = 'blank';
-    $('main').replaceChildren(emptyState('Nothing here yet.', 'Select text on any web page and choose Annotate. Your notes will collect here.'));
+  if (loadError) {
+    $('summary').textContent = 'Annotations unavailable';
+    $('pages').replaceChildren();
+    $('detail').replaceChildren(loadError);
     return;
   }
 
-  const visible = pages
-    .map((page) => ({
-      page,
-      items: page.annotations.filter((a) => matches(page, a)).sort((x, y) => (y.created || '').localeCompare(x.created || '')),
-    }))
-    .filter((entry) => entry.items.length);
+  if (!total) {
+    $('summary').textContent = '0 notes';
+    $('pages').replaceChildren();
+    $('detail').replaceChildren(emptyState('No annotations yet.', 'Select text on a web page and choose Annotate. Everyone’s workspace notes will collect here.'));
+    return;
+  }
+
+  const visible = filterAnnotationPages(pages, { author, term });
 
   if (!visible.some((entry) => entry.page.url === selectedUrl)) selectedUrl = visible[0]?.page.url ?? null;
 
   const shown = visible.reduce((n, entry) => n + entry.items.length, 0);
-  $('summary').textContent = term
-    ? `${plural(shown, 'note')} on ${plural(visible.length, 'page')} match`
-    : `${plural(total, 'note')} on ${plural(pages.length, 'page')}`;
+  $('summary').textContent = `${plural(shown, 'note')} on ${plural(visible.length, 'page')}`;
 
   $('pages').replaceChildren(
     ...(visible.length
       ? visible.map(pageItem)
-      : [el('li', {}, emptyState(`No matches for “${$('filter').value.trim()}”.`, 'Try a word from the highlight, your note, or the page title.'))]),
+      : [el('li', {}, emptyState('No matching annotations.', 'Choose another author or change your search.'))]),
   );
   renderDetail(visible.find((entry) => entry.page.url === selectedUrl));
 }
 
+function renderAuthors() {
+  const selected = $('author-filter').value;
+  const me = currentUser ? authorOf({ creator: currentUser }).id : '';
+  const authors = authorsFor(pages);
+  $('author-filter').replaceChildren(
+    el('option', { value: '', textContent: 'All authors' }),
+    ...authors.map((author) => el('option', {
+      value: author.id,
+      textContent: `${author.name}${author.id === me ? ' (you)' : ''} · ${author.count}`,
+    })),
+  );
+  $('author-filter').value = authors.some((author) => author.id === selected) ? selected : '';
+  $('author-filter').disabled = !authors.length;
+}
+
 async function load() {
-  const res = await chrome.runtime.sendMessage({ type: 'my-annotations' });
-  if (res?.error) {
-    $('main').className = 'blank';
-    $('main').replaceChildren(
-      res.code === 'auth'
-        ? emptyState('You’re not signed in.', 'Open Gloss from the toolbar and choose Sign in with Google.')
-        : res.code === 'no-folder'
-          ? emptyState('No workspace connected.', 'Open Gloss from the toolbar and paste your workspace folder link.')
-          : emptyState('Your notes couldn’t be loaded.', 'Check your connection, then reload this page.'),
-    );
-    console.warn('🔴 [gloss] dashboard load failed:', res.error);
-    return;
+  const run = ++loadRun;
+  $('refresh').disabled = true;
+  $('refresh').textContent = 'Loading…';
+  try {
+    const res = await chrome.runtime.sendMessage({ type: 'workspace-annotations' });
+    if (run !== loadRun) return;
+    if (!res || res.error) throw Object.assign(new Error(res?.error || 'No response'), { code: res?.code });
+    currentUser = res.user;
+    workspaceId = res.workspace.id;
+    loadError = null;
+    paintAvatar($('avatar'), res.user);
+    $('avatar').hidden = false;
+    $('avatar').title = res.user.name || res.user.email;
+    $('user-email').textContent = res.user.email;
+    $('workspace-name').textContent = res.workspace.name;
+    pages = res.pages;
+  } catch (err) {
+    if (run !== loadRun) return;
+    pages = [];
+    loadError = err.code === 'auth'
+      ? emptyState('You’re not signed in.', 'Open Gloss from the toolbar, choose Sign in with Google, then click Refresh here.')
+      : err.code === 'no-folder'
+        ? emptyState('No workspace connected.', 'Open Gloss from the toolbar and connect your workspace folder, then click Refresh here.')
+        : emptyState('Workspace annotations couldn’t be loaded.', 'Check your connection, then click Refresh.');
+    console.warn('🔴 [gloss] dashboard load failed:', err.message);
+  } finally {
+    if (run === loadRun) {
+      $('refresh').disabled = false;
+      $('refresh').textContent = 'Refresh';
+      renderAuthors();
+      render();
+    }
   }
-  paintAvatar($('avatar'), res.user);
-  $('avatar').hidden = false;
-  $('avatar').title = res.user.name || res.user.email;
-  $('user-email').textContent = res.user.email;
-  pages = res.pages.sort((a, b) => latest(b).localeCompare(latest(a)));
-  render();
 }
 
 $('filter').addEventListener('input', render);
+$('author-filter').addEventListener('change', () => {
+  selectedUrl = null;
+  render();
+  $('detail').scrollTop = 0;
+});
+$('refresh').addEventListener('click', load);
 $('lightbox').addEventListener('click', () => $('lightbox').close());
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area !== 'sync' || !changes.folderId) return;
+  pages = [];
+  selectedUrl = null;
+  loadError = null;
+  renderAuthors();
+  render();
+  load();
+});
 load();
