@@ -1,8 +1,13 @@
 import { paintAvatar } from './color.js';
 
 const $ = (id) => document.getElementById(id);
+$('version').textContent = `v${chrome.runtime.getManifest().version}`;
 
 const send = (msg) => chrome.runtime.sendMessage(msg);
+
+function openAccess(folder = '') {
+  chrome.tabs.create({ url: chrome.runtime.getURL(`access.html${folder ? `?folder=${encodeURIComponent(folder)}` : ''}`) });
+}
 
 async function activeTab() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
@@ -99,6 +104,10 @@ async function connect(folder) {
   setFolderStatus('Connecting…');
   const res = await send({ type: 'set-folder', folder });
   if (res?.error) {
+    if (res.code === 'folder-access') {
+      openAccess(folder);
+      return setFolderStatus('Choose the folder in the Workspace access tab.');
+    }
     return setFolderStatus(
       res.code === 'not-folder' ? 'That link isn’t a folder.' : res.code === 'not-found' ? 'Folder not found, or it isn’t shared with you.' : 'Couldn’t connect. Try again.',
       true,
@@ -109,6 +118,7 @@ async function connect(folder) {
   setFolderStatus(`Connected to “${res.folderName}”`);
   await sendToTab({ type: 'refresh' });
   await renderPage();
+  if (res.access?.needsUpgrade || res.access?.missingFileIds?.length) openAccess();
 }
 
 async function renderPage() {
@@ -170,6 +180,8 @@ $('signout').addEventListener('click', async () => {
 });
 
 $('save-folder').addEventListener('click', () => connect($('folder').value));
+$('ws-access').addEventListener('click', () => openAccess());
+$('choose-drive').addEventListener('click', () => openAccess($('folder').value));
 
 $('ws-switch').addEventListener('click', async () => {
   choosing = true;

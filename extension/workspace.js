@@ -24,7 +24,7 @@ export function validateInstallUrl(value) {
   return url.protocol === 'https:' && trimmed.length <= 500 ? url.href : null;
 }
 
-export function inviteMessage(inviter, workspaceName, installUrl) {
+export function inviteMessage(inviter, workspaceName, installUrl, folderId = '') {
   const who = inviter?.name || inviter?.email || 'A teammate';
   return [
     `${who} invited you to the Gloss workspace "${workspaceName}".`,
@@ -32,7 +32,9 @@ export function inviteMessage(inviter, workspaceName, installUrl) {
     '',
     installUrl ? `1. Get Gloss: ${installUrl}` : `1. Ask ${who} for the Gloss browser extension and install it.`,
     '2. Click the Gloss icon in your browser toolbar and sign in with Google.',
-    `3. Under "Workspaces shared with you", choose "${workspaceName}" and click Join.`,
+    `3. Open Workspace access in Gloss, then choose "${workspaceName}" in Google Drive.`,
+    ...(folderId ? [`Workspace folder: https://drive.google.com/drive/folders/${folderId}`] : []),
+    '4. Authorize the workspace’s gloss-shared__…json files to see teammates’ annotations.',
   ].join('\n');
 }
 

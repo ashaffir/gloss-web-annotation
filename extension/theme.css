@@ -46,6 +46,9 @@ body {
   margin: 0;
 }
 
+.brand { display: grid; gap: 5px; flex: none; }
+.app-version { font: 11px/1 var(--sans); color: var(--graphite); }
+
 button {
   font: 500 13px/1 var(--sans);
   border-radius: 999px;

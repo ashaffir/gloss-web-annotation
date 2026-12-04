@@ -7,6 +7,7 @@ import {
   imageBody,
   noteText,
   screenshotFileIds,
+  screenshotSources,
 } from '../extension/images.js';
 
 test('note text reads both single and multi-body annotations', () => {
@@ -35,6 +36,14 @@ test('image data URLs round-trip', async () => {
   const back = dataUrlToBlob(url);
   assert.equal(back.type, 'image/jpeg');
   assert.deepEqual([...new Uint8Array(await back.arrayBuffer())], [1, 2, 3, 250]);
+});
+
+test('shared screenshots are read from the authorized author file without additional Drive IDs', () => {
+  const data = 'data:image/jpeg;base64,AQID';
+  const annotation = { body: [imageBody('private_image', 10, 10), { type: 'Image', id: data },
+    { type: 'Image', id: 'data:image/svg+xml;base64,PHN2Zz4=' }] };
+  assert.deepEqual(screenshotSources(annotation), ['private_image', data]);
+  assert.deepEqual(screenshotFileIds(annotation), ['private_image']);
 });
 
 for (const bad of [

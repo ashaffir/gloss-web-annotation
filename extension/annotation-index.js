@@ -13,7 +13,9 @@ export function quoteOf(annotation) {
 
 export function groupAnnotationPages(contents) {
   const pages = new Map();
-  for (const content of contents) {
+  const entries = contents.flatMap((content) => Array.isArray(content?.pages)
+    ? content.pages.map((page) => ({ ...page, user: content.user, shared: content.shared })) : [content]);
+  for (const content of entries) {
     if (!content?.url || !Array.isArray(content.annotations)) continue;
     try {
       if (!['http:', 'https:'].includes(new URL(content.url).protocol)) continue;

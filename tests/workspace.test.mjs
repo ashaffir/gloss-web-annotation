@@ -31,10 +31,12 @@ test('install link must be https', () => {
 });
 
 test('invite message names the inviter, workspace and steps', () => {
-  const withLink = inviteMessage({ name: 'Dana Levi', email: 'dana@acme.com' }, 'Research notes', 'https://example.com/gloss');
+  const withLink = inviteMessage({ name: 'Dana Levi', email: 'dana@acme.com' }, 'Research notes', 'https://example.com/gloss', 'workspace_id');
   assert.match(withLink, /^Dana Levi invited you to the Gloss workspace "Research notes"\./);
   assert.match(withLink, /1\. Get Gloss: https:\/\/example\.com\/gloss/);
-  assert.match(withLink, /choose "Research notes" and click Join/);
+  assert.match(withLink, /choose "Research notes" in Google Drive/);
+  assert.match(withLink, /https:\/\/drive.google.com\/drive\/folders\/workspace_id/);
+  assert.match(withLink, /Authorize.*gloss-shared__/);
   const noLink = inviteMessage({ email: 'dana@acme.com' }, 'Research notes', '');
   assert.match(noLink, /Ask dana@acme\.com for the Gloss browser extension/);
 });

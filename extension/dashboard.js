@@ -1,8 +1,9 @@
 import { paintAvatar } from './color.js';
-import { noteText, screenshotFileIds } from './images.js';
+import { noteText, screenshotSources } from './images.js';
 import { authorOf, authorsFor, filterAnnotationPages, quoteOf } from './annotation-index.js';
 
 const $ = (id) => document.getElementById(id);
+$('version').textContent = `v${chrome.runtime.getManifest().version}`;
 let pages = [];
 let selectedUrl = null;
 let currentUser = null;
@@ -74,6 +75,7 @@ function favicon(url, className = 'fav') {
 
 const screenshots = new Map();
 function loadScreenshot(fileId) {
+  if (fileId.startsWith('data:')) return Promise.resolve(fileId);
   if (!screenshots.has(fileId)) {
     const pending = chrome.runtime.sendMessage({ type: 'screenshot', fileId }).then((res) => {
       if (!res?.dataUrl) throw new Error(res?.error || 'Screenshot unavailable');
@@ -102,7 +104,7 @@ function thumbnail(fileId) {
 function noteItem(page, a) {
   const quote = quoteOf(a);
   const note = noteText(a);
-  const [fileId] = screenshotFileIds(a);
+  const [fileId] = screenshotSources(a);
   const author = authorOf(a);
   const mine = currentUser && author.email === currentUser.email.toLowerCase();
   const shared = a.shared !== false;
@@ -190,7 +192,7 @@ function emptyState(big, small) {
 }
 
 function pageItem({ page, items }) {
-  const shots = items.filter((a) => screenshotFileIds(a).length).length;
+  const shots = items.filter((a) => screenshotSources(a).length).length;
   let shotCount = null;
   if (shots) {
     shotCount = el('span', { className: 'pi-count', title: plural(shots, 'screenshot') });
@@ -314,14 +316,22 @@ async function load() {
     $('avatar').title = res.user.name || res.user.email;
     $('user-email').textContent = res.user.email;
     $('workspace-name').textContent = res.workspace.name;
+    $('access-hint').hidden = !(res.access?.needsUpgrade || res.access?.missingFileIds?.length);
+    $('access-hint').textContent = res.access?.needsUpgrade
+      ? 'The workspace owner must upgrade older shared notes. Open Workspace access.'
+      : `${res.access?.missingFileIds?.length || 0} shared author file(s) need authorization. Open Workspace access to see those annotations.`;
     pages = res.pages;
   } catch (err) {
     if (run !== loadRun) return;
     pages = [];
+    $('access-hint').hidden = false;
+    $('access-hint').textContent = 'Open Workspace access to check your connection and file permissions.';
     loadError = err.code === 'auth'
       ? emptyState('You’re not signed in.', 'Open Gloss from the toolbar, choose Sign in with Google, then click Refresh here.')
       : err.code === 'no-folder'
         ? emptyState('No workspace connected.', 'Open Gloss from the toolbar and connect your workspace folder, then click Refresh here.')
+        : ['not-found', 'folder-access'].includes(err.code)
+          ? emptyState('Choose your workspace in Google Drive.', 'Open Workspace access to authorize the connected folder.')
         : emptyState('Workspace annotations couldn’t be loaded.', 'Check your connection, then click Refresh.');
     console.warn('🔴 [gloss] dashboard load failed:', err.message);
   } finally {

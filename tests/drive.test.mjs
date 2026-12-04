@@ -4,18 +4,23 @@ import { test } from 'node:test';
 
 const source = await readFile(new URL('../extension/drive.js', import.meta.url), 'utf8');
 const redirectUri = 'https://hddbjjpbllaodagicelkgffdehjnpfcj.chromiumapp.org/';
+const scope = 'https://www.googleapis.com/auth/drive.file';
 
 async function setup() {
   const storage = {};
+  const local = { scopedDriveAccounts: ['reader@example.com'] };
   const flows = [];
   const requests = [];
   const user = { emailAddress: 'reader@example.com', displayName: 'Reader' };
   globalThis.chrome = {
-    runtime: { getManifest: () => ({ oauth2: { client_id: 'test-client', scopes: ['https://www.googleapis.com/auth/drive'] } }) },
+    runtime: { getManifest: () => ({ oauth2: { client_id: 'test-client', scopes: [scope] } }) },
     storage: { session: {
       get: async key => ({ [key]: storage[key] }),
       set: async data => Object.assign(storage, data),
       remove: async key => { delete storage[key]; },
+    }, local: {
+      get: async key => ({ [key]: local[key] }),
+      set: async data => Object.assign(local, data),
     } },
     identity: {
       getRedirectURL: () => redirectUri,
@@ -31,12 +36,12 @@ async function setup() {
     return Response.json({ user });
   };
   const drive = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}#${crypto.randomUUID()}`);
-  return { drive, storage, flows, requests };
+  return { drive, storage, local, flows, requests };
 }
 
 function callback(options, token = 'token', changes = {}) {
   const state = new URL(options.url).searchParams.get('state');
-  const fields = new URLSearchParams({ state, access_token: token, expires_in: '3600', ...changes });
+  const fields = new URLSearchParams({ state, access_token: token, expires_in: '3600', scope, ...changes });
   return `${redirectUri}#${fields}`;
 }
 
@@ -56,7 +61,8 @@ test('sign-in uses the HTTPS callback and reuses a session token', async () => {
   assert.equal(params.get('redirect_uri'), redirectUri);
   assert.equal(params.get('response_type'), 'token');
   assert.equal(params.get('prompt'), 'select_account');
-  assert.equal(params.get('scope'), 'https://www.googleapis.com/auth/drive');
+  assert.equal(params.get('scope'), scope);
+  assert.equal(params.get('include_granted_scopes'), 'false');
   assert.equal(flows[0].interactive, true);
   assert.equal(requests[0].options.headers.Authorization, 'Bearer token-1');
   assert.ok(storage.googleAuth.expiresAt > Date.now());
@@ -70,7 +76,7 @@ test('simultaneous sign-in requests share one authorization flow', async () => {
 
 test('expired session tokens renew without opening interactive consent', async () => {
   const { drive, storage, flows } = await setup();
-  storage.googleAuth = { token: 'expired', expiresAt: 0 };
+  storage.googleAuth = { token: 'expired', scope, expiresAt: 0 };
   await drive.getUser();
   assert.equal(flows[0].interactive, false);
   assert.equal(new URL(flows[0].url).searchParams.get('prompt'), 'none');
@@ -78,7 +84,7 @@ test('expired session tokens renew without opening interactive consent', async (
 
 test('a rejected token is replaced and the API request is retried once', async () => {
   const { drive, storage, flows } = await setup();
-  storage.googleAuth = { token: 'rejected', expiresAt: Date.now() + 3600000 };
+  storage.googleAuth = { token: 'rejected', scope, expiresAt: Date.now() + 3600000 };
   const headers = [];
   globalThis.fetch = async (_url, options) => {
     headers.push(options.headers.Authorization);
@@ -134,7 +140,7 @@ test('sign-out during authorization cannot restore the session', async () => {
 
 async function signedIn() {
   const ctx = await setup();
-  ctx.storage.googleAuth = { token: 'live', expiresAt: Date.now() + 3600000 };
+  ctx.storage.googleAuth = { token: 'live', scope, expiresAt: Date.now() + 3600000 };
   return ctx;
 }
 
@@ -243,6 +249,54 @@ test('private annotation folders are owned by the user, unshared, and created ou
   assert.deepEqual(data.parents, ['root']);
   assert.deepEqual(data.properties, { glossPrivateWorkspace: 'workspace_1' });
   assert.equal(data.mimeType, 'application/vnd.google-apps.folder');
+});
+
+test('a cached full-Drive token is revoked and never used for a Drive request', async () => {
+  const { drive, storage, requests, flows } = await setup();
+  storage.googleAuth = { token: 'legacy-wide-token', expiresAt: Date.now() + 3600000 };
+  await assert.rejects(drive.getUser(), { code: 'auth' });
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].url, 'https://oauth2.googleapis.com/revoke');
+  assert.equal(requests[0].options.body.get('token'), 'legacy-wide-token');
+  assert.equal(flows.length, 0);
+  assert.equal(storage.googleAuth, undefined);
+});
+
+test('first scoped sign-in removes all previous grants and reconnects with only drive.file', async () => {
+  const { drive, local, requests, flows } = await setup();
+  local.scopedDriveAccounts = [];
+  await drive.signIn();
+  assert.equal(flows.length, 2);
+  assert.equal(requests.filter((r) => r.url === 'https://oauth2.googleapis.com/revoke').length, 1);
+  assert.ok(flows.every((flow) => new URL(flow.url).searchParams.get('scope') === scope));
+  assert.equal(new URL(flows[1].url).searchParams.get('login_hint'), 'reader@example.com');
+  assert.deepEqual(local.scopedDriveAccounts, ['reader@example.com']);
+});
+
+test('a response containing broader permission is revoked rather than cached', async () => {
+  const { drive, storage, requests } = await setup();
+  chrome.identity.launchWebAuthFlow = async options => callback(options, 'broad-token', { scope: 'https://www.googleapis.com/auth/drive' });
+  await assert.rejects(drive.signIn(), { code: 'auth' });
+  assert.equal(storage.googleAuth, undefined);
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].url, 'https://oauth2.googleapis.com/revoke');
+});
+
+test('Google-hosted picker requests explicit file access and returns only selected IDs', async () => {
+  const { drive, flows } = await setup();
+  chrome.identity.launchWebAuthFlow = async options => {
+    flows.push(options);
+    const result = callback(options);
+    return new URL(options.url).searchParams.has('trigger_onepick')
+      ? result.replace('/#', '/?picked_file_ids=file_a,file_b#') : result;
+  };
+  assert.deepEqual(await drive.pickFiles({ folders: false, fileIds: ['file_a', 'file_b'] }), ['file_a', 'file_b']);
+  const params = new URL(flows.at(-1).url).searchParams;
+  assert.equal(params.get('trigger_onepick'), 'true');
+  assert.equal(params.get('prompt'), 'consent');
+  assert.equal(params.get('scope'), scope);
+  assert.equal(params.get('file_ids'), 'file_a,file_b');
+  assert.equal(params.get('allow_multiple'), 'true');
 });
 
 for (const badId of ['../x', "f' or 'y"]) {

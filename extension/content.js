@@ -43,7 +43,9 @@
 
   function screenshotFileId(a) {
     const image = bodiesOf(a).find((b) => b?.type === 'Image');
-    return /^https:\/\/drive\.google\.com\/file\/d\/([\w-]+)\/view$/.exec(image?.id || '')?.[1] || null;
+    const id = image?.id || '';
+    if (id.length <= 8 * 1024 * 1024 + 64 && /^data:image\/(?:jpeg|png);base64,[A-Za-z0-9+/]+={0,2}$/.test(id)) return id;
+    return /^https:\/\/drive\.google\.com\/file\/d\/([\w-]+)\/view$/.exec(id)?.[1] || null;
   }
 
   // Images are drawn on <canvas> from an ImageBitmap so the page's CSP (img-src) can't block them.
@@ -67,6 +69,7 @@
 
   const imageRequests = new Map();
   function loadScreenshot(fileId) {
+    if (fileId.startsWith('data:')) return Promise.resolve(fileId);
     if (!imageRequests.has(fileId)) {
       const pending = send({ type: 'screenshot', fileId }).then((res) => {
         if (!res?.dataUrl) throw new Error(res?.error || 'Screenshot unavailable');

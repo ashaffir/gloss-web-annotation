@@ -28,6 +28,7 @@ Console paths, with the approved project ID supplied as `?project=PROJECT_ID`:
 - OAuth scopes: `https://console.cloud.google.com/auth/scopes`
 - App branding: `https://console.cloud.google.com/auth/branding`
 - Drive API: `https://console.cloud.google.com/apis/library/drive.googleapis.com`
+- Picker API: `https://console.cloud.google.com/apis/library/picker.googleapis.com`
 - Billing status: `https://console.cloud.google.com/billing/linkedaccount`
 
 Project rules and tool permission requirements still apply. Prepare the concrete change before any required confirmation, and explain the specific rule if confirmation or handoff is necessary.
@@ -47,7 +48,7 @@ Adding a test user permits OAuth testing; it does not share a workspace. Removin
 
 For a setup request, inspect the existing configuration and fill only the requested gaps:
 
-- Google Drive API is enabled.
+- Google Drive API and Google Picker API are enabled.
 - App branding and contact details belong to the approved owner.
 - Audience and publishing status match `AGENTS.md`; the current personal-account project cannot use Internal.
 - The Web application client has the approved HTTPS `chromiumapp.org` redirect URI, including its trailing slash.
@@ -73,6 +74,7 @@ Inspect the exact error details and the loaded extension's ID and source directo
 | Google hasn't verified this app | Expected in Testing. Continue through the app warning and consent using the applicable tool permission rules; do not start verification or publish the app. |
 | Drive 403 with `accessNotConfigured` | Verify and enable the Google Drive API in the approved project. |
 | Drive 403 with a permissions message | Check the selected account, granted scope, and workspace folder sharing; do not broaden the scope as a generic fix. |
+| Drive 404 for a folder/file visible in the user’s Drive | File-only access requires explicit selection. Use Workspace access to choose the folder, authorize registered shared author JSON files, or upgrade legacy notes as the owner. Selecting the folder alone does not authorize its children. |
 | Signed out after restarting the browser or reloading Gloss | Expected: access tokens use browser-session storage. Sign in again from the popup; the workspace connection is retained. |
 
 After a repair, reload the actual installed Gloss source when needed and verify the affected flow. Successful sign-in means the popup shows the intended account and **Sign out**; reaching the account chooser or consent page alone is not completion. A consent grant remains subject to the browser's final-access confirmation requirement.

@@ -2,7 +2,10 @@ const API = 'https://www.googleapis.com/drive/v3';
 const UPLOAD = 'https://www.googleapis.com/upload/drive/v3';
 const ID_PATTERN = /^[\w-]+$/;
 const AUTH_KEY = 'googleAuth';
+const SCOPED_GRANTS_KEY = 'scopedDriveAccounts';
+export const DRIVE_FILE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
 let tokenRequest = null;
+let signInRequest = null;
 let authGeneration = 0;
 
 export class DriveError extends Error {
@@ -13,23 +16,60 @@ export class DriveError extends Error {
   }
 }
 
-async function authorize(interactive) {
+async function revokeToken(token) {
+  const res = await fetch('https://oauth2.googleapis.com/revoke', {
+    method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ token }),
+  });
+  if (!res.ok) throw new DriveError('Could not remove the previous Google access. Sign in again to retry.', 'auth');
+}
+
+function callbackFields(callback) {
+  const fields = new URLSearchParams(callback.search);
+  for (const [key, value] of new URLSearchParams(callback.hash.slice(1))) {
+    if (fields.has(key) && fields.get(key) !== value) throw new Error('Conflicting sign-in response');
+    fields.set(key, value);
+  }
+  return fields;
+}
+
+async function authorize(interactive, picker = null, loginHint = '') {
   const generation = authGeneration;
   const { [AUTH_KEY]: cached } = await chrome.storage.session.get(AUTH_KEY);
-  if (cached?.token && cached.expiresAt > Date.now() + 60000) return cached.token;
+  if (!picker && cached?.scope === DRIVE_FILE_SCOPE && cached.token && cached.expiresAt > Date.now() + 60000) return cached.token;
   if (!interactive && !cached) throw new DriveError('Sign in with Google first', 'auth');
+  if (cached?.token && cached.scope !== DRIVE_FILE_SCOPE) {
+    await revokeToken(cached.token);
+    await chrome.storage.session.remove(AUTH_KEY);
+    if (!interactive) throw new DriveError('Reconnect Google to use limited file access.', 'auth');
+  }
 
   const redirectUri = chrome.identity.getRedirectURL();
   const state = crypto.randomUUID();
   const { oauth2 } = chrome.runtime.getManifest();
+  if (oauth2.scopes.length !== 1 || oauth2.scopes[0] !== DRIVE_FILE_SCOPE) {
+    throw new DriveError('Gloss requires file-only Google Drive permission.', 'scope');
+  }
   const params = new URLSearchParams({
     client_id: oauth2.client_id,
     redirect_uri: redirectUri,
     response_type: 'token',
-    scope: oauth2.scopes.join(' '),
+    scope: DRIVE_FILE_SCOPE,
     state,
-    prompt: interactive ? 'select_account' : 'none',
+    include_granted_scopes: 'false',
+    prompt: picker ? 'consent' : interactive ? 'select_account' : 'none',
   });
+  if (loginHint) params.set('login_hint', loginHint);
+  if (picker) {
+    params.set('trigger_onepick', 'true');
+    params.set('allow_multiple', String(!picker.folders));
+    params.set('allow_folder_selection', String(!!picker.folders));
+    params.set('mimetypes', picker.folders ? 'application/vnd.google-apps.folder' : picker.mimetypes || 'application/json');
+    if (picker.fileIds?.length) {
+      picker.fileIds.forEach(assertId);
+      params.set('file_ids', picker.fileIds.join(','));
+    }
+  }
   try {
     const result = await chrome.identity.launchWebAuthFlow({
       url: `https://accounts.google.com/o/oauth2/v2/auth?${params}`,
@@ -37,7 +77,7 @@ async function authorize(interactive) {
     });
     const callback = new URL(result);
     const expected = new URL(redirectUri);
-    const fields = new URLSearchParams(callback.hash.slice(1));
+    const fields = callbackFields(callback);
     if (callback.origin !== expected.origin || callback.pathname !== expected.pathname || fields.get('state') !== state) {
       throw new Error('Invalid sign-in response');
     }
@@ -45,8 +85,23 @@ async function authorize(interactive) {
     const token = fields.get('access_token');
     const lifetime = Number(fields.get('expires_in'));
     if (!token || !Number.isFinite(lifetime) || lifetime <= 0) throw new Error('Invalid access token');
+    let scope = fields.get('scope');
+    if (!scope) {
+      const info = await fetch(`https://oauth2.googleapis.com/tokeninfo?${new URLSearchParams({ access_token: token })}`);
+      if (!info.ok) throw new Error('Could not verify Google permission');
+      scope = (await info.json()).scope;
+    }
+    if (scope !== DRIVE_FILE_SCOPE) {
+      await revokeToken(token);
+      throw new Error('Google returned broader permission than requested');
+    }
     if (generation !== authGeneration) throw new Error('Sign-in was cancelled');
-    await chrome.storage.session.set({ [AUTH_KEY]: { token, expiresAt: Date.now() + lifetime * 1000 } });
+    await chrome.storage.session.set({ [AUTH_KEY]: { token, scope, expiresAt: Date.now() + lifetime * 1000 } });
+    if (picker) {
+      const ids = (fields.get('picked_file_ids') || '').split(',').filter(Boolean);
+      ids.forEach(assertId);
+      return ids;
+    }
     return token;
   } catch (err) {
     throw new DriveError(`Not signed in: ${err.message}`, 'auth');
@@ -92,13 +147,43 @@ function assertId(id) {
 }
 
 export async function signIn() {
-  await getToken(true);
-  return getUser();
+  if (signInRequest) return signInRequest;
+  const generation = authGeneration;
+  const pending = (async () => {
+    const token = await getToken(true);
+    let user = await getUser();
+    const { [SCOPED_GRANTS_KEY]: accounts = [] } = await chrome.storage.local.get(SCOPED_GRANTS_KEY);
+    if (generation !== authGeneration) throw new DriveError('Sign-in was cancelled', 'auth');
+    if (!accounts.includes(user.email)) {
+      const email = user.email;
+      await revokeToken(token);
+      await chrome.storage.session.remove(AUTH_KEY);
+      if (generation !== authGeneration) throw new DriveError('Sign-in was cancelled', 'auth');
+      await authorize(true, null, email);
+      user = await getUser();
+      if (user.email !== email || generation !== authGeneration) throw new DriveError('Reconnect using the same Google account.', 'auth');
+      await chrome.storage.local.set({ [SCOPED_GRANTS_KEY]: [...accounts, email] });
+    }
+    return user;
+  })();
+  signInRequest = pending;
+  try { return await pending; } finally { if (signInRequest === pending) signInRequest = null; }
+}
+
+export async function pickFiles(options = {}) {
+  const user = await signIn();
+  const ids = await authorize(true, options, user.email);
+  if ((await getUser()).email !== user.email) {
+    await signOut();
+    throw new DriveError('Choose files using the Google account signed into Gloss.', 'auth');
+  }
+  return ids;
 }
 
 export async function signOut() {
   authGeneration++;
   tokenRequest = null;
+  signInRequest = null;
   await chrome.storage.session.remove(AUTH_KEY);
   await chrome.identity.clearAllCachedAuthTokens();
 }
@@ -111,12 +196,43 @@ export async function getUser() {
 
 export async function getFolder(folderId) {
   assertId(folderId);
-  const res = await request(`${API}/files/${folderId}?fields=id,name,mimeType&supportsAllDrives=true`);
+  const res = await request(`${API}/files/${folderId}?fields=id,name,mimeType,properties,ownedByMe,capabilities(canEdit)&supportsAllDrives=true`);
   const folder = await res.json();
   if (folder.mimeType !== 'application/vnd.google-apps.folder') {
     throw new DriveError('Not a folder', 'not-folder');
   }
   return folder;
+}
+
+export async function getFile(fileId) {
+  assertId(fileId);
+  const res = await request(`${API}/files/${fileId}?fields=id,name,mimeType,parents,properties,ownedByMe,capabilities(canEdit,canTrash)&supportsAllDrives=true`);
+  return res.json();
+}
+
+export async function createWorkspace(name) {
+  const res = await request(`${API}/files?fields=id,name`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json; charset=UTF-8' },
+    body: JSON.stringify({ name, mimeType: 'application/vnd.google-apps.folder', parents: ['root'],
+      properties: { glossWorkspace: '1', glossFormat: '2' } }),
+  });
+  return res.json();
+}
+
+export async function authorProperty(email) {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(email.trim().toLowerCase()));
+  return 'glossAuthor_' + [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+export async function updateFolderProperties(folderId, properties) {
+  return updateFileProperties(folderId, properties);
+}
+
+export async function updateFileProperties(folderId, properties) {
+  assertId(folderId);
+  await request(`${API}/files/${folderId}?supportsAllDrives=true&fields=id`, {
+    method: 'PATCH', headers: { 'Content-Type': 'application/json; charset=UTF-8' }, body: JSON.stringify({ properties }),
+  });
 }
 
 export async function findPrivateFolder(workspaceId) {
@@ -189,7 +305,7 @@ export async function listAnnotationFiles(folderId, props = {}) {
   }
   const params = new URLSearchParams({
     q: clauses.join(' and '),
-    fields: 'nextPageToken,files(id,modifiedTime,properties)',
+    fields: 'nextPageToken,files(id,modifiedTime,properties,parents,ownedByMe,capabilities(canEdit,canTrash))',
     pageSize: '1000',
     supportsAllDrives: 'true',
     includeItemsFromAllDrives: 'true',

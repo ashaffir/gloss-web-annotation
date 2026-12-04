@@ -64,7 +64,7 @@
 </head>
 <body>
   <header>
-    <h1 class="wordmark">Gloss</h1>
+    <div class="brand"><h1 class="wordmark">Gloss</h1><span id="version" class="app-version" aria-label="Gloss version"></span></div>
     <button id="signout" class="quiet" hidden>Sign out</button>
   </header>
 
@@ -100,6 +100,7 @@
       <div class="ws-actions">
         <button id="invite-open" class="primary">Invite people</button>
         <button id="ws-switch">Switch</button>
+        <button id="ws-access">Access</button>
       </div>
     </div>
 
@@ -120,6 +121,7 @@
       <div class="sub">Workspaces shared with you</div>
       <ul id="ws-list"></ul>
       <div id="ws-list-empty" class="ws-empty" hidden>None yet. Ask a teammate to invite you, or paste a folder link below.</div>
+      <div class="actions"><button id="choose-drive">Choose in Google Drive</button></div>
       <div class="sub"><label for="folder">Or connect a Drive folder</label></div>
       <div class="folder-row">
         <input id="folder" placeholder="Paste a folder link">

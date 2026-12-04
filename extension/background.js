@@ -1,5 +1,6 @@
 import * as drive from './drive.js';
 import { AnnotationStore } from './annotation-store.js';
+import { upgradePlan, upgradeSharedWorkspace } from './shared-upgrade.js';
 import {
   CAPTURE_MAX_BYTES,
   blobToDataUrl,
@@ -63,6 +64,18 @@ async function handle(msg, sender) {
       return { user: await me() };
     case 'set-folder':
       return setFolder(msg.folder);
+    case 'pick-workspace':
+      return pickWorkspace(msg.folder);
+    case 'create-workspace':
+      return createWorkspace(msg.name);
+    case 'workspace-access':
+      return (await annotationStore()).accessInfo();
+    case 'authorize-shared':
+      return authorizeShared();
+    case 'upgrade-plan':
+      return upgradePlan(drive, await folderId());
+    case 'upgrade-workspace':
+      return serialized('annotations', () => upgradeWorkspace(msg.initialize));
     case 'workspaces':
       return listWorkspaces();
     case 'invite':
@@ -102,12 +115,68 @@ function parseFolderId(input) {
 }
 
 async function setFolder(input) {
-  const folder = await drive.getFolder(parseFolderId(input));
+  let folder;
+  try { folder = await drive.getFolder(parseFolderId(input)); }
+  catch (err) {
+    if (err.status === 403 || err.status === 404) throw codedError('Choose this folder in Google Drive to authorize it for Gloss.', 'folder-access');
+    throw err;
+  }
   await chrome.storage.sync.set({ folderId: folder.id, folderName: folder.name });
   fileCache.clear();
   console.log('🟢 [gloss] shared folder set:', folder.name);
   await tagWorkspace(folder.id);
-  return { folderId: folder.id, folderName: folder.name };
+  return { folderId: folder.id, folderName: folder.name, access: await (await annotationStore()).accessInfo() };
+}
+
+async function pickWorkspace(input) {
+  const expected = input ? parseFolderId(input) : '';
+  const ids = await drive.pickFiles({ folders: true, fileIds: expected ? [expected] : [] });
+  if (ids.length !== 1) throw codedError('No workspace folder selected.', 'cancelled');
+  currentUser = await drive.getUser();
+  return setFolder(ids[0]);
+}
+
+async function createWorkspace(name) {
+  const title = String(name || '').trim();
+  if (!title || title.length > 100) throw codedError('Enter a workspace name.', 'bad-request');
+  const folder = await drive.createWorkspace(title);
+  return setFolder(folder.id);
+}
+
+async function authorizeShared() {
+  const store = await annotationStore();
+  const info = await store.accessInfo();
+  if (!info.missingFileIds.length) return { approved: 0 };
+  const ids = await drive.pickFiles({ folders: false, fileIds: info.missingFileIds });
+  for (const id of ids) {
+    const file = await drive.getFile(id);
+    if (!file.parents?.includes(store.workspace) || file.properties?.glossKind !== 'shared-author') {
+      throw codedError('Only shared Gloss note files from this workspace can be authorized here.', 'bad-workspace');
+    }
+  }
+  return { approved: ids.length };
+}
+
+async function upgradeWorkspace(initialize) {
+  const store = await annotationStore();
+  const plan = await upgradePlan(drive, store.workspace);
+  if (initialize) {
+    if (plan.legacyNotes || plan.fileIds.length) throw codedError('This folder contains existing notes. Use Upgrade existing notes.', 'workspace-upgrade');
+    await drive.updateFolderProperties(store.workspace, { glossFormat: '2' });
+    return { notes: 0, authors: [] };
+  }
+  const ids = await drive.pickFiles({ folders: false, fileIds: plan.fileIds, mimetypes: 'application/json,image/jpeg,image/png' });
+  if (!ids.length) throw codedError('Select the existing Gloss notes and screenshots to upgrade.', 'cancelled');
+  for (const id of ids) {
+    const file = await drive.getFile(id);
+    const referenced = plan.fileIds.includes(id);
+    if (!file.parents?.includes(store.workspace) || !(referenced || file.properties?.urlHash || ['screenshot', 'shared-author', 'legacy-archive'].includes(file.properties?.glossKind))) {
+      throw codedError('Select only Gloss files from the connected workspace.', 'bad-workspace');
+    }
+  }
+  const result = await upgradeSharedWorkspace(drive, store.workspace, store.user, (file) => fileCache.delete(file.id));
+  fileCache.clear();
+  return result;
 }
 
 // Tagging lets teammates find the folder under "Workspaces shared with you"; it needs edit access, so failure is not fatal.
@@ -144,7 +213,7 @@ async function invite(emailsText, installUrlInput) {
   const [folder, user, { folderName }] = await Promise.all([folderId(), me(), chrome.storage.sync.get('folderName')]);
   await chrome.storage.sync.set({ installUrl });
   await tagWorkspace(folder);
-  const message = inviteMessage(user, folderName || 'Gloss workspace', installUrl);
+  const message = inviteMessage(user, folderName || 'Gloss workspace', installUrl, folder);
 
   const results = invalid.map((email) => ({ email, ok: false, error: 'Not a valid email address.' }));
   for (const email of valid) {
@@ -204,7 +273,8 @@ async function myAnnotations() {
 
 async function workspaceAnnotations() {
   const [store, { folderName }] = await Promise.all([annotationStore(), chrome.storage.sync.get('folderName')]);
-  return { user: store.user, workspace: { id: store.workspace, name: folderName || 'Workspace' }, pages: await store.visiblePages() };
+  const [pages, access] = await Promise.all([store.visiblePages(), store.accessInfo()]);
+  return { user: store.user, workspace: { id: store.workspace, name: folderName || 'Workspace' }, pages, access };
 }
 
 async function annotationStore() {

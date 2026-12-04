@@ -1,0 +1,62 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Workspace access — Gloss</title>
+  <link rel="stylesheet" href="theme.css">
+  <style>
+    body { max-width: 760px; margin: auto; padding: 28px 24px 60px; }
+    header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 36px; }
+    h2 { font: 600 24px/1.3 var(--sans); margin: 0 0 12px; }
+    h3 { font: 600 17px/1.4 var(--sans); margin: 0 0 10px; }
+    p { line-height: 1.6; margin: 10px 0 18px; }
+    section { padding: 24px 0; border-top: 1px solid var(--line); }
+    label { display: block; margin: 16px 0 8px; }
+    input { width: 100%; }
+    .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
+    #status { min-height: 24px; margin-top: 24px; white-space: pre-wrap; }
+    a { color: var(--quill); }
+  </style>
+</head>
+<body>
+  <header><h1 class="wordmark">Gloss</h1><a href="dashboard.html">Open annotations</a></header>
+  <h2>Workspace access</h2>
+  <p class="muted">Gloss can access files it creates and files you choose in Google Drive. Choose a dedicated annotations folder and authorize each teammate’s shared notes once.</p>
+  <section id="account">
+    <h3 id="account-name">Checking your account…</h3>
+    <div id="signin-panel" hidden>
+      <p>Sign in to connect your workspace. When upgrading from an older Gloss version, Google will reconnect once to remove the previous full Drive permission.</p>
+      <button id="signin" class="primary">Sign in with Google</button>
+    </div>
+  </section>
+  <div id="signed-in" hidden>
+    <section>
+      <h3 id="workspace-name">Choose your workspace</h3>
+      <p class="muted">Use a folder reserved for Gloss. Choosing it authorizes the folder itself; other files inside it need their own authorization.</p>
+      <label for="folder">Workspace folder link (optional)</label>
+      <input id="folder" placeholder="Paste the folder link from your invitation">
+      <div class="actions"><button id="choose" class="primary">Choose in Google Drive</button></div>
+      <label for="new-name">Or create a workspace</label>
+      <input id="new-name" placeholder="Workspace name" maxlength="100">
+      <div class="actions"><button id="create">Create workspace</button></div>
+    </section>
+    <section id="shared-panel" hidden>
+      <h3>Teammates’ shared annotations</h3>
+      <p id="shared-summary" class="muted"></p>
+      <p class="muted">In Google’s picker, select the listed <strong>gloss-shared__…json</strong> files, then Insert. Each file includes that author’s current and future shared notes and screenshots.</p>
+      <button id="authorize" class="primary">Authorize shared notes</button>
+    </section>
+    <section id="upgrade-panel" hidden>
+      <h3>Upgrade this workspace</h3>
+      <p class="muted">The workspace owner must upgrade older shared notes. In Google’s picker, select all Gloss JSON files and screenshots in this workspace. Gloss verifies the new files and preserves the originals as shared backups.</p>
+      <p id="upgrade-summary" class="muted"></p>
+      <div id="owner-upgrade" class="actions" hidden>
+        <button id="upgrade" class="primary">Upgrade existing notes</button>
+        <button id="initialize">Use as new empty workspace</button>
+      </div>
+    </section>
+  </div>
+  <p id="status" role="status" aria-live="polite"></p>
+  <script src="access.js" type="module"></script>
+</body>
+</html>

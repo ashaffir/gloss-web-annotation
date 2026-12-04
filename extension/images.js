@@ -20,6 +20,15 @@ export function screenshotFileIds(annotation) {
     .filter(Boolean);
 }
 
+export function screenshotSources(annotation) {
+  const maxChars = Math.ceil(SCREENSHOT_MAX_BYTES * 4 / 3) + 64;
+  return bodies(annotation).filter((body) => body?.type === 'Image').map((body) => {
+    const fileId = DRIVE_FILE_URL.exec(body.id || '')?.[1];
+    if (fileId) return fileId;
+    return typeof body.id === 'string' && body.id.length <= maxChars && DATA_URL.test(body.id) ? body.id : null;
+  }).filter(Boolean);
+}
+
 export function imageBody(fileId, width, height) {
   return { type: 'Image', id: `https://drive.google.com/file/d/${fileId}/view`, format: 'image/jpeg', width, height };
 }

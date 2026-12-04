@@ -104,9 +104,10 @@
 <body>
   <header>
     <div class="bar">
-      <span class="wordmark">Gloss</span>
+      <div class="brand"><span class="wordmark">Gloss</span><span id="version" class="app-version" aria-label="Gloss version"></span></div>
       <div><h1>Workspace annotations</h1><div id="workspace-name" class="workspace-name"></div></div>
       <button id="refresh" class="refresh" type="button">Refresh</button>
+      <a href="access.html">Workspace access</a>
       <div class="me"><span id="user-email"></span><div id="avatar" class="avatar" hidden></div></div>
     </div>
   </header>
@@ -116,6 +117,7 @@
       <label for="author-filter" class="author-label">Author</label>
       <select id="author-filter" disabled><option value="">All authors</option></select>
       <div id="summary" role="status" aria-live="polite">Loading workspace annotations…</div>
+      <p id="access-hint" class="muted" hidden></p>
       <ul id="pages"></ul>
     </nav>
     <section class="detail-pane" id="detail" aria-live="polite"></section>

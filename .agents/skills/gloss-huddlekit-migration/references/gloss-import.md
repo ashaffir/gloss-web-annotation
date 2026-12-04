@@ -1,146 +1,57 @@
 # Gloss storage and extension-console import
 
-Use the current repository implementation as the source of truth. These details describe the contract used by the completed Huddlekit migration; check for implementation changes before another import.
+Use the current repository implementation as the source of truth. Imports require an upgraded workspace (`glossFormat=2`); use Workspace access to choose the dedicated folder and authorize existing author files. The owner upgrades older workspaces before importing more notes.
 
 ## Storage contract
 
-`extension/background.js` loads all files with a matching public `urlHash` property. Its **Open my annotations** flow also filters on public `userEmail`. Each author's page file has:
+Shared storage has one JSON file per author per workspace:
 
 ```text
-name: <urlHash>__<authorEmail>.json
+name: gloss-shared__<authorEmail>.json
 mimeType: application/json
 parents: [workspaceFolderId]
-properties: {urlHash, userEmail: authorEmail}
+properties: {glossKind: "shared-author", userEmail: authorEmail}
 ```
 
-Use `properties`, not `appProperties`: the latter are private to the creating OAuth application. File names and JSON fields alone do not satisfy the lookup.
+Use public `properties`, not `appProperties`. The folder's registry maps `await drive.authorProperty(authorEmail)` to the file ID. Teammates authorize that file once through Workspace access; subsequent shared pages and screenshots remain in the same file. An admin may create a file attributed to another author without changing Google ownership. The attributed author must authorize it before changing their notes.
 
-The JSON payload has this shape; variable names represent verified inputs:
+The JSON payload is `{version: 2, workspaceId, user: {email, name}, pages: [{url, title, urlHash, annotations}]}`. Annotations retain the W3C shape:
 
 ```javascript
-const data = {
-  version: 1,
-  url: normalizedPageUrl,
-  title: pageTitle,
-  urlHash,
-  user: { email: authorEmail, name: authorName },
-  annotations: [{
-    '@context': 'http://www.w3.org/ns/anno.jsonld',
-    id: annotationId,
-    type: 'Annotation',
-    created: importTimestamp,
-    creator: { email: authorEmail, name: authorName },
-    body: [
-      { type: 'TextualBody', value: originalCommentText, format: 'text/plain' },
-      {
-        type: 'Image',
-        id: `https://drive.google.com/file/d/${screenshotFileId}/view`,
-        format: 'image/jpeg',
-        width: screenshotWidth,
-        height: screenshotHeight,
-      },
-    ],
-    target: {
-      source: normalizedPageUrl,
-      selector: [{ type: 'TextQuoteSelector', exact: targetQuote, prefix, suffix }],
-    },
-    provenance: sourceAndImporterDetails,
-  }],
+const annotation = {
+  '@context': 'http://www.w3.org/ns/anno.jsonld',
+  id: annotationId,
+  type: 'Annotation',
+  created: importTimestamp,
+  creator: {email: authorEmail, name: authorName},
+  body: [
+    {type: 'TextualBody', value: originalCommentText, format: 'text/plain'},
+    {type: 'Image', id: screenshotDataUrl, format: 'image/jpeg',
+      width: screenshotWidth, height: screenshotHeight},
+  ],
+  target: {source: normalizedPageUrl,
+    selector: [{type: 'TextQuoteSelector', exact: targetQuote, prefix, suffix}]},
+  provenance: sourceAndImporterDetails,
 };
 ```
 
-Omit the `Image` body when the source has no screenshot. Keep its ID in exactly the shown form: Gloss parses it to fetch the image through Drive and renders it on canvas. Check `extension/images.js` for the current accepted image formats and fields.
+Shared images are validated JPEG/PNG base64 data URLs inside this JSON, not separate Drive file links. Omit the image body if there is no screenshot. Convert local WebP to JPEG with an existing image library or `sips`, verify dimensions, then encode the image bytes as a data URL. Respect `extension/images.js` size limits. Keep exports intact. Private notes still use separate per-page JSON and Drive image files; attribution imports requested for a shared workspace use shared storage.
 
-For URL normalization, use the current `normalizeUrl` and tracking-parameter rules in `extension/content.js`: remove the fragment, remove recognized tracking parameters, sort remaining query parameters, and trim trailing slashes except on `/`. Hash the normalized URL's UTF-8 bytes with SHA-256 and use lowercase hexadecimal.
+Normalize URLs using `extension/content.js`: remove fragments and recognized tracking parameters, sort remaining parameters, and trim trailing slashes except `/`. SHA-256 the UTF-8 normalized URL to lowercase hex. Keep Huddlekit's original URL and source selectors in provenance. Verify application hostnames independently of marketing sites. `extension/anchoring.js` needs exact text quotes; add position offsets only when measured from Gloss's actual text index.
 
-Huddlekit paths may include encoded hash anchors. Preserve the original location in provenance, but use Gloss's normalized page URL for file indexing. Do not assume application pages use the marketing-site hostname; verify the actual target URL.
+## Safe import through the installed extension
 
-`extension/anchoring.js` requires an exact text quote. Add a `TextPositionSelector` only if its offsets come from Gloss's actual text index. Preserve unsupported source selectors in provenance. A stable source-derived UUID, or a previously recorded UUID in the receipt, makes retries idempotent.
+Use a supported connector when it can preserve this contract. Otherwise use the extension's DevTools Console through authorized computer tools. Import `drive.js` with `await import(chrome.runtime.getURL('drive.js'))` only inside a Gloss page. Never extract or print tokens, use website context, or retrieve browser credentials with an external script.
 
-## Verify the screenshot upload
-
-Convert a local WebP with `sips -s format jpeg SOURCE --out DESTINATION` when that tool is available, or use an existing image library. Inspect the resulting dimensions. Upload through a connector or the extension's `createBinary`, using the verified workspace folder.
-
-Read the returned image metadata to confirm MIME type, parent, and inherited author access. Keep the original export intact. On a retry, reuse an existing verified screenshot referenced by the imported annotation rather than creating an unused duplicate.
-
-## Use the installed extension when the connector lacks properties
-
-The current Drive connector can upload raw files and replace their content, but does not expose arbitrary custom-property writes. Check the tools available in the new session; this limitation may change.
-
-When needed, open the installed Gloss `popup.html` in a dedicated browser tab, using the extension ID from the current project instructions. Confirm the popup displays the expected signed-in importer and workspace. Use the user's requested browser; for a Mac application identifier ambiguity, select the installed application by its known full path.
-
-Open that tab's DevTools Console using the documented computer-use controls. Perform UI actions only through those controls. Respect any browser security warning or tool approval boundary; do not bypass it. The extension helper uses its existing authentication internally, so there is no reason to read or print tokens.
-
-Prepare `migrationInput` as `{workspaceId, importerEmail, data}` from the verified session and selected payload. Import `drive.js` with `await import(chrome.runtime.getURL('drive.js'))`. The following helper can be entered through the Console UI and then invoked with the prepared input and imported module. It preserves existing notes and checks the save by readback.
-
-```javascript
-async function importGlossAnnotations(input, drive) {
-  const { workspaceId, importerEmail, data } = input;
-  const configured = await chrome.storage.sync.get('folderId');
-  const importer = await drive.getUser();
-  if (configured.folderId !== workspaceId || importer.email !== importerEmail) {
-    throw new Error('Unexpected workspace or signed-in importer');
-  }
-  if (!data.user?.email || !Array.isArray(data.annotations) || !data.annotations.length) {
-    throw new Error('Missing author or annotations');
-  }
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(data.url));
-  const expectedHash = [...new Uint8Array(digest)]
-    .map(value => value.toString(16).padStart(2, '0')).join('');
-  if (data.urlHash !== expectedHash) throw new Error('URL hash does not match the page');
-  const incoming = data.annotations;
-  const identities = new Set(incoming.map(a => a.id));
-  if (identities.size !== incoming.length || incoming.some(a =>
-    !/^urn:uuid:[0-9a-f-]{36}$/.test(a.id || '') ||
-    a.creator?.email !== data.user.email || a.target?.source !== data.url
-  )) throw new Error('Invalid or inconsistent incoming annotations');
-
-  const text = a => (Array.isArray(a.body) ? a.body : [a.body])
-    .find(body => body?.type === 'TextualBody')?.value;
-  const sameNote = (a, b) => a.creator?.email === b.creator?.email &&
-    a.creator?.name === b.creator?.name && text(a) === text(b) &&
-    JSON.stringify(a.body) === JSON.stringify(b.body) &&
-    JSON.stringify(a.target) === JSON.stringify(b.target);
-  const files = await drive.listAnnotationFiles(workspaceId, {
-    urlHash: data.urlHash, userEmail: data.user.email,
-  });
-  if (files.length > 1) throw new Error('Multiple matching annotation files');
-  const existing = files.length ? await drive.readJson(files[0].id) : null;
-  if (existing && (existing.user?.email !== data.user.email ||
-    existing.urlHash !== data.urlHash || existing.url !== data.url ||
-    !Array.isArray(existing.annotations))) {
-    throw new Error('Existing annotation file does not match the destination');
-  }
-  const previous = existing?.annotations || [];
-  for (const note of incoming) {
-    const old = previous.find(a => a.id === note.id);
-    if (old && !sameNote(old, note)) throw new Error('Conflicting imported annotation');
-  }
-  const additions = incoming.filter(note => !previous.some(a => a.id === note.id));
-  let saved = files[0];
-  if (additions.length) {
-    const merged = { ...existing, ...data, annotations: [...previous, ...additions] };
-    saved = files.length
-      ? await drive.updateJson(files[0].id, merged)
-      : await drive.createJson(workspaceId, `${data.urlHash}__${data.user.email}.json`,
-        { urlHash: data.urlHash, userEmail: data.user.email }, merged);
-  }
-  const verified = await drive.readJson(saved.id);
-  if (verified.user?.email !== data.user.email || verified.urlHash !== data.urlHash ||
-    incoming.some(note => !verified.annotations?.some(a => a.id === note.id && sameNote(a, note)))) {
-    throw new Error('Saved annotation readback does not match the import');
-  }
-  return { fileId: saved.id, imported: additions.length,
-    skipped: incoming.length - additions.length, verified: true };
-}
-```
-
-Do not execute the helper in a website's page context: it needs the installed extension's context. Do not turn this fallback into an external script that retrieves browser credentials. If a save returns an uncertain result, query the same hash and author and read existing IDs before retrying.
+1. Verify the signed-in importer and destination folder (`getFolder`), including `glossFormat=2`.
+2. Compute `authorProperty(authorEmail)`. If registered, read that exact file and validate its parent, kind, author, and workspace. If inaccessible, authorize it with Workspace access; do not create a duplicate. If unregistered, query `listAnnotationFiles(workspaceId, {glossKind: 'shared-author', userEmail: authorEmail})`. Stop if more than one matches.
+3. Read the existing payload. Merge incoming pages and annotations by stable source-derived UUID. Preserve every unrelated note. A repeated ID must match the intended author, comment, target, screenshot and provenance; stop on conflicts. Reuse recorded UUIDs on retry.
+4. Update the existing author JSON or create one with the contract above. Register a newly created file on the folder with `updateFolderProperties(workspaceId, {[authorProperty]: fileId})`.
+5. Read back the entire JSON and compare with the intended payload, including image bytes. Check file metadata, author counts, IDs, URLs, anchors, comments and provenance. If a save is uncertain, inspect the registered file and IDs before retrying.
+6. Keep an ignored local receipt with source identities, Gloss UUIDs, author file ID, author display name, page URLs, image checks and actual verification results. Do not commit annotation exports, user emails, tokens or receipts.
 
 ## Verification in Gloss
 
-Navigate a task tab to the verified target page. Open Gloss's popup and check the page's note count. Bring the exact quote into view with the browser's Find command if needed, close Find, and click the highlight. Confirm the displayed author and original text, then open the screenshot.
+Open the workspace dashboard, refresh and select the attributed author. The dashboard shows everyone's authorized shared annotations plus the signed-in user's private notes. If an author's file is missing, the Workspace access hint identifies the pending grant. Do not sign in as the attributed person merely to verify an import.
 
-The importing account's **Open my annotations** dashboard filters to that signed-in account, so absence there does not mean a different author's import failed. Verify the shared page highlight and file-level `userEmail` instead. Do not sign in as another person just to validate attributed data.
-
-Keep a receipt containing the source project/round/comment identity, Gloss UUID and file ID, author display name, page URL, screenshot ID, and actual verification results. If the original author was unknown, retain that distinction in the annotation's provenance.
+Open verified target pages, bring exact quotes into view, click highlights, verify author/comment, and open screenshots. Notes without placeable quotes remain visible in the dashboard; report that limitation precisely. After a storage upgrade, legacy JSON and screenshots remain shared backups, excluded from the active format-2 index. Making a migrated note private cannot retract those backups or Drive history.

@@ -14,8 +14,8 @@ For those tasks, use the project-only [`gloss-google-cloud` skill](.agents/skill
 | OAuth client | Web application "Gloss Browser Sign-in"; its client ID is `oauth2.client_id` in `extension/manifest.json` |
 | Authorized redirect URI | `https://hddbjjpbllaodagicelkgffdehjnpfcj.chromiumapp.org/` |
 | Extension ID | `hddbjjpbllaodagicelkgffdehjnpfcj`, fixed by `key` in `extension/manifest.json` |
-| Scope | `https://www.googleapis.com/auth/drive` (restricted). Needed so each user can read files teammates created in the shared folder. |
-| APIs | Google Drive API must be enabled |
+| Scope | `https://www.googleapis.com/auth/drive.file` (non-sensitive). Only app-created or Google Picker-authorized files are accessible. The owner approved this reduction on 2026-12-04. |
+| APIs | Google Drive API and Google Picker API must be enabled |
 | Sign-in code | `extension/drive.js` (`chrome.identity.launchWebAuthFlow`, implicit token, session storage). No client secret in the extension. |
 
 ## Rules
@@ -25,6 +25,7 @@ For those tasks, use the project-only [`gloss-google-cloud` skill](.agents/skill
 - Don't put the owner's or users' email addresses in commits, except the owner address already documented here.
 - After changing anything in `extension/drive.js`, run `node --test tests/*.test.mjs` from the project root.
 - Any code change bumps `version` in `extension/manifest.json` and the version in the `README.md` title.
+- Update `README.md` in the same change whenever Gloss features, user experience, permissions, installation, or usage change. Describe the current behavior and affected user steps; a version-title bump alone is not sufficient. Update distributed user instructions when their steps are affected.
 
 ## Huddlekit annotation migration
 
