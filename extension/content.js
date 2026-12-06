@@ -44,7 +44,7 @@
   function screenshotFileId(a) {
     const image = bodiesOf(a).find((b) => b?.type === 'Image');
     const id = image?.id || '';
-    if (id.length <= 8 * 1024 * 1024 + 64 && /^data:image\/(?:jpeg|png);base64,[A-Za-z0-9+/]+={0,2}$/.test(id)) return id;
+    if (id.length <= Math.ceil(6 * 1024 * 1024 * 4 / 3) + 64 && /^data:image\/(?:jpeg|png);base64,[A-Za-z0-9+/]+={0,2}$/.test(id)) return id;
     return /^https:\/\/drive\.google\.com\/file\/d\/([\w-]+)\/view$/.exec(id)?.[1] || null;
   }
 

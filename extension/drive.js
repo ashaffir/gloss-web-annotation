@@ -2,7 +2,6 @@ const API = 'https://www.googleapis.com/drive/v3';
 const UPLOAD = 'https://www.googleapis.com/upload/drive/v3';
 const ID_PATTERN = /^[\w-]+$/;
 const AUTH_KEY = 'googleAuth';
-const SCOPED_GRANTS_KEY = 'scopedDriveAccounts';
 export const DRIVE_FILE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
 let tokenRequest = null;
 let signInRequest = null;
@@ -39,7 +38,8 @@ async function authorize(interactive, picker = null, loginHint = '') {
   if (!picker && cached?.scope === DRIVE_FILE_SCOPE && cached.token && cached.expiresAt > Date.now() + 60000) return cached.token;
   if (!interactive && !cached) throw new DriveError('Sign in with Google first', 'auth');
   if (cached?.token && cached.scope !== DRIVE_FILE_SCOPE) {
-    await revokeToken(cached.token);
+    // Best effort: Google rejects revoking an already-expired token, which must not block sign-in.
+    await revokeToken(cached.token).catch((err) => console.warn('🟠 [gloss] old token not revoked:', err.message));
     await chrome.storage.session.remove(AUTH_KEY);
     if (!interactive) throw new DriveError('Reconnect Google to use limited file access.', 'auth');
   }
@@ -150,20 +150,9 @@ export async function signIn() {
   if (signInRequest) return signInRequest;
   const generation = authGeneration;
   const pending = (async () => {
-    const token = await getToken(true);
-    let user = await getUser();
-    const { [SCOPED_GRANTS_KEY]: accounts = [] } = await chrome.storage.local.get(SCOPED_GRANTS_KEY);
+    await getToken(true);
+    const user = await getUser();
     if (generation !== authGeneration) throw new DriveError('Sign-in was cancelled', 'auth');
-    if (!accounts.includes(user.email)) {
-      const email = user.email;
-      await revokeToken(token);
-      await chrome.storage.session.remove(AUTH_KEY);
-      if (generation !== authGeneration) throw new DriveError('Sign-in was cancelled', 'auth');
-      await authorize(true, null, email);
-      user = await getUser();
-      if (user.email !== email || generation !== authGeneration) throw new DriveError('Reconnect using the same Google account.', 'auth');
-      await chrome.storage.local.set({ [SCOPED_GRANTS_KEY]: [...accounts, email] });
-    }
     return user;
   })();
   signInRequest = pending;

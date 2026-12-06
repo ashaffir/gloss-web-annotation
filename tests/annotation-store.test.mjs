@@ -143,6 +143,17 @@ test('legacy notes stay shared, and one author cannot change or delete another a
   assert.equal((await ctx.peer().visiblePages())[0].annotations.length, 1);
 });
 
+test('legacy workspaces query shared files for the requested page only', async () => {
+  const ctx = setup();
+  delete ctx.folders.get('workspace').properties.glossFormat;
+  const queries = [];
+  const store = ctx.own();
+  const list = store.drive.listAnnotationFiles;
+  store.drive = { ...store.drive, listAnnotationFiles: async (folder, props) => { queries.push({ folder, props }); return list(folder, props); } };
+  await store.visiblePages({ urlHash: page.urlHash });
+  assert.equal(queries.find((q) => q.folder === 'workspace').props.urlHash, page.urlHash);
+});
+
 test('failed sharing writes leave the private original intact and clean up copied screenshots', async () => {
   const ctx = setup();
   const { note, image } = await addWithImage(ctx);

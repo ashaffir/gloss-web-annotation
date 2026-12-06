@@ -8,7 +8,7 @@ const scope = 'https://www.googleapis.com/auth/drive.file';
 
 async function setup() {
   const storage = {};
-  const local = { scopedDriveAccounts: ['reader@example.com'] };
+  const local = {};
   const flows = [];
   const requests = [];
   const user = { emailAddress: 'reader@example.com', displayName: 'Reader' };
@@ -262,15 +262,24 @@ test('a cached full-Drive token is revoked and never used for a Drive request', 
   assert.equal(storage.googleAuth, undefined);
 });
 
-test('first scoped sign-in removes all previous grants and reconnects with only drive.file', async () => {
-  const { drive, local, requests, flows } = await setup();
-  local.scopedDriveAccounts = [];
+test('a failed revoke of an expired old token still clears it so sign-in can continue', async () => {
+  const { drive, storage, requests, flows } = await setup();
+  storage.googleAuth = { token: 'legacy-expired-token', expiresAt: 0 };
+  globalThis.fetch = async (url, options) => {
+    requests.push({ url, options });
+    return url.includes('/revoke') ? new Response('', { status: 400 }) : Response.json({ user: { emailAddress: 'reader@example.com' } });
+  };
   await drive.signIn();
-  assert.equal(flows.length, 2);
-  assert.equal(requests.filter((r) => r.url === 'https://oauth2.googleapis.com/revoke').length, 1);
-  assert.ok(flows.every((flow) => new URL(flow.url).searchParams.get('scope') === scope));
-  assert.equal(new URL(flows[1].url).searchParams.get('login_hint'), 'reader@example.com');
-  assert.deepEqual(local.scopedDriveAccounts, ['reader@example.com']);
+  assert.equal(requests[0].url, 'https://oauth2.googleapis.com/revoke');
+  assert.equal(flows.length, 1);
+  assert.equal(storage.googleAuth.token, 'token-1');
+});
+
+test('first sign-in needs a single drive.file consent without revoking', async () => {
+  const { drive, requests, flows } = await setup();
+  await drive.signIn();
+  assert.equal(flows.length, 1);
+  assert.equal(requests.filter((r) => r.url.includes('/revoke')).length, 0);
 });
 
 test('a response containing broader permission is revoked rather than cached', async () => {

@@ -42,6 +42,7 @@ export class AnnotationStore {
     const folder = await this.sharedFolder();
     const sharedProps = props.userEmail ? { userEmail: props.userEmail } : {};
     if (folder.properties?.glossFormat === '2') sharedProps.glossKind = 'shared-author';
+    else if (props.urlHash) sharedProps.urlHash = props.urlHash;
     const [shared, privateNotes] = await Promise.all([
       this.contents(this.workspace, sharedProps, true, props.urlHash),
       this.privateFolder().then((folder) => this.contents(folder, { ...props, userEmail: this.user.email }, false)),

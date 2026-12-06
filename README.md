@@ -1,4 +1,4 @@
-# Gloss (prototype) — v0.10.1
+# Gloss (prototype) — v0.10.2
 
 Gloss is a Chrome extension for highlighting and commenting on web pages together. Annotations are shared through a Google Drive folder, so no server is needed.
 
@@ -54,7 +54,7 @@ For a new empty folder created outside Gloss, the owner chooses **Use as new emp
 ### 4. Each user
 
 1. Load the configured extension (step 1).
-2. Click **Sign in with Google** using the invited account. On the first v0.10 sign-in, Gloss revokes the previous project authorization and reconnects once with only `drive.file`; this also clears older full Drive grants for that account.
+2. Click **Sign in with Google** using the invited account. Gloss asks once for `drive.file` access only. An account that used a pre-v0.10 build can remove the old full-Drive grant at https://myaccount.google.com/connections.
 3. Open **Workspace access**, paste the invitation’s folder link if helpful, then **Choose in Google Drive**. Select the dedicated workspace folder and Insert. If Insert does not appear, focus the folder list and use Cmd+A / Ctrl+A to confirm the selection.
 4. Choose **Authorize shared notes** and select the registered `gloss-shared__…json` author files. Each author needs one file grant; future shared notes and screenshots are included in that same file. Return here when a new author first shares a note.
 
